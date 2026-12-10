@@ -37,7 +37,7 @@ pub struct Password {
     pub password: String,
 }
 
-fn conn(s: &AppState) -> MutexGuard<'_, rusqlite::Connection> {
+pub fn conn(s: &AppState) -> MutexGuard<'_, rusqlite::Connection> {
     s.db.lock().unwrap_or_else(|p| p.into_inner())
 }
 
@@ -77,16 +77,6 @@ fn redirect_with_cookie(to: &str, set_cookie: String) -> Response {
 
 fn login_page_with(status: StatusCode, error: &str, email: &str) -> Response {
     (status, Html(pages::login(Some(error), email))).into_response()
-}
-
-pub async fn home(State(s): State<AppState>, headers: HeaderMap) -> Response {
-    match current_account(&s, &headers) {
-        Some(a) => {
-            let connected = matches!(s.keys.get(&a.immich_user_id), Ok(Some(_)));
-            Html(pages::home(&a, connected, None)).into_response()
-        }
-        None => Redirect::to("/login").into_response(),
-    }
 }
 
 pub async fn login_page(State(s): State<AppState>, headers: HeaderMap) -> Response {
@@ -199,7 +189,8 @@ pub async fn disconnect(
     };
     let home_with = |status: StatusCode, msg: &str| {
         let connected = matches!(s.keys.get(&account.immich_user_id), Ok(Some(_)));
-        (status, Html(pages::home(&account, connected, Some(msg)))).into_response()
+        let back = r#"<p><a href="/">Back to your family tree</a></p>"#;
+        (status, Html(pages::home(&account, connected, Some(msg), back))).into_response()
     };
 
     let login = match immich::login(&s.http, &s.immich_url, &account.email, &p.password).await {

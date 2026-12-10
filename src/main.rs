@@ -3,9 +3,13 @@ mod db;
 mod immich;
 mod keystore;
 mod pages;
+mod people;
+mod people_web;
+mod tree;
+mod vcard;
 
 use axum::{
-    extract::State,
+    extract::{DefaultBodyLimit, State},
     http::{HeaderMap, StatusCode},
     routing::{get, post},
     Json, Router,
@@ -34,10 +38,21 @@ pub struct AppState {
 
 pub fn router(state: AppState) -> Router {
     Router::new()
-        .route("/", get(auth::home))
+        .route("/", get(people_web::home))
         .route("/login", get(auth::login_page).post(auth::login_submit))
         .route("/logout", post(auth::logout))
         .route("/disconnect", post(auth::disconnect))
+        .route("/people", get(people_web::list))
+        .route("/people/{id}", get(people_web::person))
+        .route("/people/{id}/immich", post(people_web::link_face))
+        .route("/people/{id}/immich/unlink", post(people_web::unlink_face))
+        .route("/people/{id}/relationships", post(people_web::add_relationship))
+        .route("/relationships/{id}/delete", post(people_web::delete_relationship))
+        .route("/immich/people/{id}/thumbnail", get(people_web::face_thumbnail))
+        // Whole address-book exports carry photos, so allow large uploads here only.
+        .route("/import", post(people_web::import).layer(DefaultBodyLimit::max(64 * 1024 * 1024)))
+        .route("/people/fields/{id}/private", post(people_web::toggle_field))
+        .route("/privacy/{kind}", post(people_web::toggle_kind))
         .route("/health", get(health))
         .route("/immich/ping", get(immich_ping))
         .with_state(state)
@@ -47,7 +62,10 @@ async fn health() -> Json<Value> {
     Json(json!({ "ok": true }))
 }
 
-/// Checks Immich with the signed-in user's key, or the IMMICH_API_KEY override.
+/// Checks Immich with the signed-in user's key (or the IMMICH_API_KEY override).
+/// Uses /api-keys/me, which any key may call: it reports the key's name and
+/// permissions (never its secret). /server/about would need `server.about`,
+/// which the scoped key deliberately lacks.
 async fn immich_ping(State(s): State<AppState>, headers: HeaderMap) -> (StatusCode, Json<Value>) {
     if s.immich_url.is_empty() {
         return (
@@ -59,7 +77,7 @@ async fn immich_ping(State(s): State<AppState>, headers: HeaderMap) -> (StatusCo
         .and_then(|a| s.keys.get(&a.immich_user_id).ok().flatten())
         .map(|k| k.secret)
         .unwrap_or_else(|| s.immich_api_key.clone());
-    let url = format!("{}/api/server/about", s.immich_url);
+    let url = format!("{}/api/api-keys/me", s.immich_url);
     match s
         .http
         .get(&url)
@@ -200,10 +218,10 @@ mod tests {
     async fn ping_proxies_immich() {
         // Tiny fake Immich
         let fake = Router::new().route(
-            "/api/server/about",
+            "/api/api-keys/me",
             get(|h: axum::http::HeaderMap| async move {
                 assert_eq!(h.get("x-api-key").unwrap(), "k");
-                Json(json!({ "version": "v9.9.9" }))
+                Json(json!({ "name": "Family Branch", "permissions": ["person.read"] }))
             }),
         );
         let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -212,6 +230,6 @@ mod tests {
         let (st, v) = get_json(router(state(&format!("http://{addr}"))), "/immich/ping").await;
         assert_eq!(st, StatusCode::OK);
         assert_eq!(v["status"], 200);
-        assert_eq!(v["body"]["version"], "v9.9.9");
+        assert_eq!(v["body"]["name"], "Family Branch");
     }
 }

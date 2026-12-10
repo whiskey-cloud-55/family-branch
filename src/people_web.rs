@@ -1,0 +1,716 @@
+//! People pages: import contacts, list people, mark fields private.
+//! Every handler needs a session and only ever touches the signed-in account's tree.
+
+use crate::{auth, db, immich, pages, people, tree, vcard, AppState};
+use axum::{
+    extract::{Multipart, Path, State},
+    http::{HeaderMap, StatusCode},
+    response::{Html, IntoResponse, Redirect, Response},
+    Form,
+};
+use serde::Deserialize;
+use std::collections::HashMap;
+use tracing::{info, warn};
+
+#[derive(Deserialize)]
+pub struct Toggle {
+    /// "1" = private, anything else = not private.
+    pub private: String,
+    /// Person page to return to, if the toggle came from one.
+    pub back: Option<i64>,
+}
+
+#[derive(Deserialize)]
+pub struct LinkForm {
+    pub immich_person_id: String,
+}
+
+#[derive(Deserialize)]
+pub struct RelForm {
+    pub relation: String,
+    pub other: i64,
+}
+
+#[derive(Deserialize)]
+pub struct Back {
+    pub back: i64,
+}
+
+fn signed_in(s: &AppState, headers: &HeaderMap) -> Result<db::Account, Response> {
+    auth::current_account(s, headers).ok_or_else(|| Redirect::to("/login").into_response())
+}
+
+fn render(s: &AppState, a: &db::Account, notice: Option<&str>, status: StatusCode) -> Response {
+    let c = auth::conn(s);
+    match (
+        people::list_people(&c, &a.immich_user_id),
+        people::private_kinds(&c, &a.immich_user_id),
+    ) {
+        (Ok(list), Ok(kinds)) => (status, Html(pages::people(a, &list, &kinds, notice))).into_response(),
+        (Err(e), _) | (_, Err(e)) => {
+            warn!("loading people for {} failed: {e}", a.immich_user_id);
+            (StatusCode::INTERNAL_SERVER_ERROR, "Couldn't load people.").into_response()
+        }
+    }
+}
+
+pub async fn list(State(s): State<AppState>, headers: HeaderMap) -> Response {
+    match signed_in(&s, &headers) {
+        Ok(a) => render(&s, &a, None, StatusCode::OK),
+        Err(r) => r,
+    }
+}
+
+fn summary_text(sum: &people::ImportSummary) -> String {
+    let mut out = format!("Imported {} new and updated {}.", sum.created, sum.updated);
+    if sum.skipped_cards > 0 {
+        out.push_str(&format!(" {} contact(s) had no name and were skipped.", sum.skipped_cards));
+    }
+    if !sum.ignored.is_empty() {
+        let list = sum
+            .ignored
+            .iter()
+            .map(|(k, n)| format!("{k} ×{n}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        out.push_str(&format!(" Not imported: {list}."));
+        if sum.ignored.contains_key("PHOTO") {
+            out.push_str(" (Photos will come from the faces Immich recognises.)");
+        }
+    }
+    out
+}
+
+pub async fn import(State(s): State<AppState>, headers: HeaderMap, mut mp: Multipart) -> Response {
+    let a = match signed_in(&s, &headers) {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let mut cards = Vec::new();
+    loop {
+        match mp.next_field().await {
+            Ok(Some(field)) => {
+                if field.name() != Some("file") {
+                    continue;
+                }
+                match field.bytes().await {
+                    Ok(bytes) => cards.extend(vcard::parse(&String::from_utf8_lossy(&bytes))),
+                    Err(e) => return (StatusCode::BAD_REQUEST, format!("Upload failed: {e}")).into_response(),
+                }
+            }
+            Ok(None) => break,
+            Err(e) => return (StatusCode::BAD_REQUEST, format!("Upload failed: {e}")).into_response(),
+        }
+    }
+    if cards.is_empty() {
+        return render(
+            &s,
+            &a,
+            Some("No contacts found. In Contacts, select people and choose File → Export → Export vCard."),
+            StatusCode::BAD_REQUEST,
+        );
+    }
+    let result = {
+        let mut c = auth::conn(&s);
+        people::import_cards(&mut c, &a.immich_user_id, &cards)
+    };
+    match result {
+        Ok(sum) => {
+            info!(
+                "user {} imported contacts: {} new, {} updated",
+                a.immich_user_id, sum.created, sum.updated
+            );
+            render(&s, &a, Some(&summary_text(&sum)), StatusCode::OK)
+        }
+        Err(e) => {
+            warn!("import for {} failed: {e}", a.immich_user_id);
+            render(&s, &a, Some("The import failed; nothing was changed."), StatusCode::INTERNAL_SERVER_ERROR)
+        }
+    }
+}
+
+pub async fn toggle_field(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(field_id): Path<i64>,
+    Form(t): Form<Toggle>,
+) -> Response {
+    let a = match signed_in(&s, &headers) {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let changed = people::set_field_private(&auth::conn(&s), &a.immich_user_id, field_id, t.private == "1");
+    match changed {
+        Ok(true) => match t.back {
+            Some(p) => Redirect::to(&format!("/people/{p}#f{field_id}")).into_response(),
+            None => Redirect::to(&format!("/people#f{field_id}")).into_response(),
+        },
+        Ok(false) => StatusCode::NOT_FOUND.into_response(),
+        Err(e) => {
+            warn!("toggling field {field_id} failed: {e}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+pub async fn toggle_kind(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(kind): Path<String>,
+    Form(t): Form<Toggle>,
+) -> Response {
+    let a = match signed_in(&s, &headers) {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let changed = people::set_kind_private(&auth::conn(&s), &a.immich_user_id, &kind, t.private == "1");
+    match changed {
+        Ok(true) => Redirect::to("/people#private-for-everyone").into_response(),
+        Ok(false) => StatusCode::NOT_FOUND.into_response(),
+        Err(e) => {
+            warn!("toggling kind {kind} failed: {e}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+/// The key Family Branch holds for this user (or the dev override).
+fn user_key(s: &AppState, a: &db::Account) -> Option<String> {
+    match s.keys.get(&a.immich_user_id) {
+        Ok(Some(k)) => Some(k.secret),
+        _ => Some(s.immich_api_key.clone()).filter(|k| !k.is_empty()),
+    }
+}
+
+/// Home: the signed-in user's family tree, rooted at them.
+pub async fn home(State(s): State<AppState>, headers: HeaderMap) -> Response {
+    let a = match signed_in(&s, &headers) {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let connected = matches!(s.keys.get(&a.immich_user_id), Ok(Some(_)));
+    let loaded = {
+        let c = auth::conn(&s);
+        people::ensure_self(&c, &a.immich_user_id, &a.name).and_then(|me| {
+            Ok((me, people::list_people(&c, &a.immich_user_id)?, people::relationships(&c, &a.immich_user_id)?))
+        })
+    };
+    let (me, list, rels) = match loaded {
+        Ok(x) => x,
+        Err(e) => {
+            warn!("loading tree for {} failed: {e}", a.immich_user_id);
+            return (StatusCode::INTERNAL_SERVER_ERROR, "Couldn't load your tree.").into_response();
+        }
+    };
+    let ids: Vec<i64> = list.iter().map(|p| p.id).collect();
+    let t = tree::build(me, &ids, &rels);
+    let by_id: HashMap<i64, &people::PersonView> = list.iter().map(|p| (p.id, p)).collect();
+    let section = pages::tree_section(&t, &by_id, rels.is_empty());
+    Html(pages::home(&a, connected, None, &section)).into_response()
+}
+
+async fn render_person(
+    s: &AppState,
+    a: &db::Account,
+    id: i64,
+    notice: Option<&str>,
+    status: StatusCode,
+) -> Response {
+    let loaded = {
+        let c = auth::conn(s);
+        people::ensure_self(&c, &a.immich_user_id, &a.name).and_then(|_| {
+            Ok((
+                people::get_person(&c, &a.immich_user_id, id)?,
+                people::list_people(&c, &a.immich_user_id)?,
+                people::relationships(&c, &a.immich_user_id)?,
+            ))
+        })
+    };
+    let (person, everyone, rels) = match loaded {
+        Ok((Some(p), e, r)) => (p, e, r),
+        Ok((None, _, _)) => return (StatusCode::NOT_FOUND, "No such person.").into_response(),
+        Err(e) => {
+            warn!("loading person {id} failed: {e}");
+            return (StatusCode::INTERNAL_SERVER_ERROR, "Couldn't load that person.").into_response();
+        }
+    };
+    let faces = match user_key(s, a) {
+        Some(k) if !s.immich_url.is_empty() => immich::list_people(&s.http, &s.immich_url, &k)
+            .await
+            .map_err(|e| {
+                warn!("listing Immich people failed: {e}");
+                "Couldn't load faces from Immich. If you revoked Family Branch's key, sign out and in again.".to_string()
+            }),
+        _ => Err("Not connected to Immich.".to_string()),
+    };
+    let names: HashMap<i64, &str> = everyone.iter().map(|p| (p.id, p.display_name.as_str())).collect();
+    (status, Html(pages::person(&person, &everyone, &names, &rels, &faces, notice))).into_response()
+}
+
+pub async fn person(State(s): State<AppState>, headers: HeaderMap, Path(id): Path<i64>) -> Response {
+    match signed_in(&s, &headers) {
+        Ok(a) => render_person(&s, &a, id, None, StatusCode::OK).await,
+        Err(r) => r,
+    }
+}
+
+pub async fn link_face(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Form(f): Form<LinkForm>,
+) -> Response {
+    let a = match signed_in(&s, &headers) {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let iid = f.immich_person_id.trim().to_string();
+    if !immich::valid_id(&iid) {
+        return render_person(&s, &a, id, Some("That isn't an Immich person id."), StatusCode::BAD_REQUEST).await;
+    }
+    // Only faces from the user's own library.
+    let known = match user_key(&s, &a) {
+        Some(k) => immich::list_people(&s.http, &s.immich_url, &k)
+            .await
+            .map(|list| list.iter().any(|p| p.id == iid))
+            .unwrap_or(false),
+        None => false,
+    };
+    if !known {
+        return render_person(&s, &a, id, Some("That face isn't in your Immich library."), StatusCode::BAD_REQUEST).await;
+    }
+    let result = people::set_immich_person(&auth::conn(&s), &a.immich_user_id, id, Some(&iid));
+    match result {
+        Ok(people::LinkResult::Linked) => Redirect::to(&format!("/people/{id}")).into_response(),
+        Ok(people::LinkResult::NotFound) => (StatusCode::NOT_FOUND, "No such person.").into_response(),
+        Ok(people::LinkResult::AlreadyLinked(name)) => {
+            let msg = format!("That face is already linked to {name}. Unlink it there first.");
+            render_person(&s, &a, id, Some(&msg), StatusCode::CONFLICT).await
+        }
+        Err(e) => {
+            warn!("linking person {id} failed: {e}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+pub async fn unlink_face(State(s): State<AppState>, headers: HeaderMap, Path(id): Path<i64>) -> Response {
+    let a = match signed_in(&s, &headers) {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let result = people::set_immich_person(&auth::conn(&s), &a.immich_user_id, id, None);
+    match result {
+        Ok(people::LinkResult::Linked) => Redirect::to(&format!("/people/{id}")).into_response(),
+        Ok(_) => (StatusCode::NOT_FOUND, "No such person.").into_response(),
+        Err(e) => {
+            warn!("unlinking person {id} failed: {e}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+pub async fn add_relationship(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Form(f): Form<RelForm>,
+) -> Response {
+    let a = match signed_in(&s, &headers) {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let Some(relation) = people::Relation::parse(&f.relation) else {
+        return render_person(&s, &a, id, Some("Pick parent, child, partner or sibling."), StatusCode::BAD_REQUEST).await;
+    };
+    let result = people::add_relationship(&auth::conn(&s), &a.immich_user_id, id, relation, f.other);
+    match result {
+        Ok(people::RelResult::Added) | Ok(people::RelResult::AlreadyThere) => {
+            Redirect::to(&format!("/people/{id}#relationships")).into_response()
+        }
+        Ok(people::RelResult::Contradicts) => {
+            render_person(
+                &s,
+                &a,
+                id,
+                Some("Those two are already linked in a way that conflicts (e.g. parent and child can't also be partners). Remove that link first."),
+                StatusCode::CONFLICT,
+            )
+            .await
+        }
+        Ok(people::RelResult::Invalid) => {
+            render_person(&s, &a, id, Some("Pick someone else from your tree."), StatusCode::BAD_REQUEST).await
+        }
+        Err(e) => {
+            warn!("adding relationship for {id} failed: {e}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+pub async fn delete_relationship(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(rel_id): Path<i64>,
+    Form(b): Form<Back>,
+) -> Response {
+    let a = match signed_in(&s, &headers) {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let result = people::delete_relationship(&auth::conn(&s), &a.immich_user_id, rel_id);
+    match result {
+        Ok(true) => Redirect::to(&format!("/people/{}#relationships", b.back)).into_response(),
+        Ok(false) => StatusCode::NOT_FOUND.into_response(),
+        Err(e) => {
+            warn!("deleting relationship {rel_id} failed: {e}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+/// Face thumbnails, fetched with the user's own key (the browser never sees it).
+pub async fn face_thumbnail(State(s): State<AppState>, headers: HeaderMap, Path(pid): Path<String>) -> Response {
+    let a = match signed_in(&s, &headers) {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    if !immich::valid_id(&pid) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let Some(key) = user_key(&s, &a) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    match immich::person_thumbnail(&s.http, &s.immich_url, &key, &pid).await {
+        Ok((ct, bytes)) => {
+            let ct = if ct.starts_with("image/") { ct } else { "image/jpeg".to_string() };
+            (
+                [
+                    (axum::http::header::CONTENT_TYPE, ct),
+                    (axum::http::header::CACHE_CONTROL, "private, max-age=86400".to_string()),
+                ],
+                bytes,
+            )
+                .into_response()
+        }
+        Err(e) => {
+            warn!("thumbnail {pid} failed: {e}");
+            StatusCode::NOT_FOUND.into_response()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{keystore::KeyStore, router};
+    use axum::{body::Body, http::{header, Request}, Router};
+    use std::sync::{Arc, Mutex};
+    use tower::ServiceExt;
+
+    const TIM: &str = "1111aaaa-0000-0000-0000-000000000001";
+    const OTHER: &str = "2222bbbb-0000-0000-0000-000000000002";
+    const CARD: &str = "BEGIN:VCARD\r\nVERSION:3.0\r\nN:Example;Avery;;;\r\nFN:Avery Example\r\n\
+BDAY:2019-04-01\r\nTEL;type=CELL:+1 555 010 0001\r\nPHOTO;ENCODING=b:abc\r\nEND:VCARD\r\n";
+
+    struct Env {
+        app: Router,
+        state: AppState,
+        tim: String,
+        other: String,
+    }
+
+    fn setup(name: &str) -> Env {
+        let dir = std::env::temp_dir().join(format!("fb-pw-{name}-{}", std::process::id()));
+        let state = AppState {
+            db: Arc::new(Mutex::new(db::open(":memory:").unwrap())),
+            http: reqwest::Client::new(),
+            immich_url: String::new(),
+            immich_api_key: String::new(),
+            keys: KeyStore::new(dir).unwrap(),
+            cookie_secure: false,
+        };
+        let (tim, other) = {
+            let c = auth::conn(&state);
+            db::upsert_account(&c, TIM, "Tim", "tim@example.com").unwrap();
+            db::upsert_account(&c, OTHER, "Other", "other@example.com").unwrap();
+            (
+                format!("fb_session={}", db::create_session(&c, TIM, 60).unwrap()),
+                format!("fb_session={}", db::create_session(&c, OTHER, 60).unwrap()),
+            )
+        };
+        Env { app: router(state.clone()), state, tim, other }
+    }
+
+    async fn send(env: &Env, req: Request<Body>) -> Response {
+        env.app.clone().oneshot(req).await.unwrap()
+    }
+
+    fn upload(cookie: &str, vcf: &str) -> Request<Body> {
+        let body = format!(
+            "--XyZ\r\nContent-Disposition: form-data; name=\"file\"; filename=\"c.vcf\"\r\n\
+Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
+        );
+        Request::post("/import")
+            .header(header::CONTENT_TYPE, "multipart/form-data; boundary=XyZ")
+            .header(header::COOKIE, cookie)
+            .body(Body::from(body))
+            .unwrap()
+    }
+
+    fn form(uri: &str, cookie: &str, body: &str) -> Request<Body> {
+        Request::post(uri)
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .header(header::COOKIE, cookie)
+            .body(Body::from(body.to_string()))
+            .unwrap()
+    }
+
+    fn page(uri: &str, cookie: Option<&str>) -> Request<Body> {
+        let mut b = Request::get(uri);
+        if let Some(c) = cookie {
+            b = b.header(header::COOKIE, c);
+        }
+        b.body(Body::empty()).unwrap()
+    }
+
+    async fn text(r: Response) -> String {
+        String::from_utf8(axum::body::to_bytes(r.into_body(), 1 << 22).await.unwrap().to_vec()).unwrap()
+    }
+
+    fn first_field_id(env: &Env, owner: &str, kind: &str) -> i64 {
+        let c = auth::conn(&env.state);
+        people::list_people(&c, owner).unwrap()[0]
+            .fields
+            .iter()
+            .find(|f| f.kind == kind)
+            .unwrap()
+            .id
+    }
+
+    #[tokio::test]
+    async fn people_pages_need_a_session() {
+        let env = setup("nosession");
+        for req in [page("/people", None), form("/privacy/birthday", "fb_session=nope", "private=1")] {
+            let r = send(&env, req).await;
+            assert_eq!(r.status(), StatusCode::SEE_OTHER);
+            assert_eq!(r.headers()[header::LOCATION], "/login");
+        }
+    }
+
+    #[tokio::test]
+    async fn upload_imports_and_lists_with_a_summary() {
+        let env = setup("upload");
+        let r = send(&env, upload(&env.tim, CARD)).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        let body = text(r).await;
+        assert!(body.contains("Imported 1 new and updated 0."));
+        assert!(body.contains("PHOTO ×1"));
+        assert!(body.contains("Avery Example") && body.contains("2019-04-01"));
+        // Only Tim's tree got it.
+        let other = text(send(&env, page("/people", Some(&env.other))).await).await;
+        assert!(!other.contains("Avery Example"));
+    }
+
+    #[tokio::test]
+    async fn an_upload_with_no_cards_is_refused() {
+        let env = setup("empty");
+        let r = send(&env, upload(&env.tim, "just some text")).await;
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn names_in_contacts_are_escaped() {
+        let env = setup("xss");
+        send(&env, upload(&env.tim, &CARD.replace("FN:Avery Example", "FN:<script>alert(1)</script>"))).await;
+        let body = text(send(&env, page("/people", Some(&env.tim))).await).await;
+        assert!(!body.contains("<script>alert"));
+        assert!(body.contains("&lt;script&gt;"));
+    }
+
+    #[tokio::test]
+    async fn field_toggle_only_works_for_the_owner() {
+        let env = setup("field");
+        send(&env, upload(&env.tim, CARD)).await;
+        let id = first_field_id(&env, TIM, "phone");
+        let r = send(&env, form(&format!("/people/fields/{id}/private"), &env.other, "private=1")).await;
+        assert_eq!(r.status(), StatusCode::NOT_FOUND);
+        let r = send(&env, form(&format!("/people/fields/{id}/private"), &env.tim, "private=1")).await;
+        assert_eq!(r.status(), StatusCode::SEE_OTHER);
+        let c = auth::conn(&env.state);
+        let p = &people::list_people(&c, TIM).unwrap()[0];
+        assert!(p.fields.iter().find(|f| f.id == id).unwrap().private_here);
+    }
+
+    #[tokio::test]
+    async fn kind_toggle_marks_private_for_everyone_and_rejects_unknown_kinds() {
+        let env = setup("kind");
+        send(&env, upload(&env.tim, CARD)).await;
+        let r = send(&env, form("/privacy/birthday", &env.tim, "private=1")).await;
+        assert_eq!(r.status(), StatusCode::SEE_OTHER);
+        let body = text(send(&env, page("/people", Some(&env.tim))).await).await;
+        assert!(body.contains("Private for everyone"));
+        assert!(people::private_kinds(&auth::conn(&env.state), TIM).unwrap().contains("birthday"));
+        let r = send(&env, form("/privacy/shoe-size", &env.tim, "private=1")).await;
+        assert_eq!(r.status(), StatusCode::NOT_FOUND);
+    }
+
+    fn person_id(env: &Env, owner: &str, name: &str) -> i64 {
+        let c = auth::conn(&env.state);
+        people::list_people(&c, owner).unwrap().into_iter().find(|p| p.display_name == name).unwrap().id
+    }
+
+    fn me_id(env: &Env) -> i64 {
+        people::ensure_self(&auth::conn(&env.state), TIM, "Tim").unwrap()
+    }
+
+    #[tokio::test]
+    async fn home_shows_a_tree_rooted_at_me() {
+        let env = setup("home");
+        let r = send(&env, page("/", Some(&env.tim))).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        let body = text(r).await;
+        assert!(body.contains("Your family tree") && body.contains(">You<") && body.contains(">Tim<"));
+        assert!(body.contains("Your tree starts with you"));
+    }
+
+    #[tokio::test]
+    async fn adding_a_relationship_places_them_in_the_tree() {
+        let env = setup("rel");
+        send(&env, upload(&env.tim, CARD)).await;
+        let me = me_id(&env);
+        let avery = person_id(&env, TIM, "Avery Example");
+        // Before: not connected.
+        let body = text(send(&env, page("/", Some(&env.tim))).await).await;
+        assert!(body.contains("Not connected to you yet"));
+        let r = send(&env, form(&format!("/people/{avery}/relationships"), &env.tim, &format!("relation=child&other={me}"))).await;
+        assert_eq!(r.status(), StatusCode::SEE_OTHER);
+        let body = text(send(&env, page("/", Some(&env.tim))).await).await;
+        assert!(body.contains("Avery Example") && body.contains(">Child<"));
+        assert!(!body.contains("Not connected to you yet"));
+        // The person page says it from their side, and the link can be removed.
+        let body = text(send(&env, page(&format!("/people/{avery}"), Some(&env.tim))).await).await;
+        assert!(body.contains("is the <strong>child</strong> of"));
+        let rid = people::relationships(&auth::conn(&env.state), TIM).unwrap()[0].id;
+        let r = send(&env, form(&format!("/relationships/{rid}/delete"), &env.tim, &format!("back={avery}"))).await;
+        assert_eq!(r.status(), StatusCode::SEE_OTHER);
+        assert!(people::relationships(&auth::conn(&env.state), TIM).unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn relationship_rules_are_enforced_through_the_page() {
+        let env = setup("relrules");
+        send(&env, upload(&env.tim, CARD)).await;
+        let me = me_id(&env);
+        let avery = person_id(&env, TIM, "Avery Example");
+        send(&env, form(&format!("/people/{avery}/relationships"), &env.tim, &format!("relation=child&other={me}"))).await;
+        let r = send(&env, form(&format!("/people/{avery}/relationships"), &env.tim, &format!("relation=partner&other={me}"))).await;
+        assert_eq!(r.status(), StatusCode::CONFLICT);
+        let r = send(&env, form(&format!("/people/{avery}/relationships"), &env.tim, &format!("relation=cousin&other={me}"))).await;
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+        // Another account can't touch Tim's people or links.
+        let r = send(&env, page(&format!("/people/{avery}"), Some(&env.other))).await;
+        assert_eq!(r.status(), StatusCode::NOT_FOUND);
+        let r = send(&env, form(&format!("/people/{avery}/relationships"), &env.other, &format!("relation=child&other={me}"))).await;
+        assert_eq!(r.status(), StatusCode::NOT_FOUND);
+        assert_eq!(people::relationships(&auth::conn(&env.state), OTHER).unwrap().len(), 0);
+        let rid = people::relationships(&auth::conn(&env.state), TIM).unwrap()[0].id;
+        let r = send(&env, form(&format!("/relationships/{rid}/delete"), &env.other, "back=1")).await;
+        assert_eq!(r.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn privacy_toggle_from_a_person_page_returns_there() {
+        let env = setup("back");
+        send(&env, upload(&env.tim, CARD)).await;
+        let avery = person_id(&env, TIM, "Avery Example");
+        let id = first_field_id(&env, TIM, "phone");
+        let r = send(&env, form(&format!("/people/fields/{id}/private"), &env.tim, &format!("private=1&back={avery}"))).await;
+        assert_eq!(r.headers()[header::LOCATION], format!("/people/{avery}#f{id}").as_str());
+    }
+
+    // ---- with a fake Immich serving people and thumbnails ----
+    async fn setup_with_immich(name: &str) -> Env {
+        use axum::routing::get;
+        let fake = Router::new()
+            .route(
+                "/api/people",
+                get(|h: HeaderMap| async move {
+                    assert_eq!(h.get("x-api-key").unwrap(), "k");
+                    axum::Json(serde_json::json!({
+                        "people": [
+                            { "id": "aaaa-1111", "name": "Avery Example", "isHidden": false },
+                            { "id": "cccc-3333", "name": "", "isHidden": false },
+                            { "id": "dddd-4444", "name": "Hidden Face", "isHidden": true }
+                        ],
+                        "hasNextPage": false
+                    }))
+                }),
+            )
+            .route(
+                "/api/people/{id}/thumbnail",
+                get(|Path(id): Path<String>| async move {
+                    ([(axum::http::header::CONTENT_TYPE, "image/jpeg")], format!("JPEG:{id}"))
+                }),
+            );
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(l, fake).await.unwrap() });
+        let mut env = setup(name);
+        env.state.immich_url = format!("http://{addr}");
+        env.state.immich_api_key = "k".into();
+        env.app = router(env.state.clone());
+        env
+    }
+
+    #[tokio::test]
+    async fn person_page_suggests_the_matching_face_and_links_it() {
+        let env = setup_with_immich("link").await;
+        send(&env, upload(&env.tim, CARD)).await;
+        let avery = person_id(&env, TIM, "Avery Example");
+        let body = text(send(&env, page(&format!("/people/{avery}"), Some(&env.tim))).await).await;
+        assert!(body.contains("Suggested"));
+        assert!(body.contains("Unnamed"));
+        assert!(!body.contains("Hidden Face"), "hidden Immich people aren't offered");
+        let r = send(&env, form(&format!("/people/{avery}/immich"), &env.tim, "immich_person_id=aaaa-1111")).await;
+        assert_eq!(r.status(), StatusCode::SEE_OTHER);
+        let p = people::get_person(&auth::conn(&env.state), TIM, avery).unwrap().unwrap();
+        assert_eq!(p.immich_person_id.as_deref(), Some("aaaa-1111"));
+        // Shown in the tree (unconnected section) with the face thumbnail.
+        let body = text(send(&env, page("/", Some(&env.tim))).await).await;
+        assert!(body.contains("/immich/people/aaaa-1111/thumbnail"));
+        // The same face can't be linked to a second person.
+        let me = me_id(&env);
+        let r = send(&env, form(&format!("/people/{me}/immich"), &env.tim, "immich_person_id=aaaa-1111")).await;
+        assert_eq!(r.status(), StatusCode::CONFLICT);
+        // Unlink.
+        let r = send(&env, form(&format!("/people/{avery}/immich/unlink"), &env.tim, "")).await;
+        assert_eq!(r.status(), StatusCode::SEE_OTHER);
+        assert_eq!(people::get_person(&auth::conn(&env.state), TIM, avery).unwrap().unwrap().immich_person_id, None);
+    }
+
+    #[tokio::test]
+    async fn only_faces_from_the_users_library_can_be_linked() {
+        let env = setup_with_immich("badlink").await;
+        send(&env, upload(&env.tim, CARD)).await;
+        let avery = person_id(&env, TIM, "Avery Example");
+        for bad in ["bbbb-2222", "../users", "dddd-4444"] {
+            let r = send(&env, form(&format!("/people/{avery}/immich"), &env.tim, &format!("immich_person_id={bad}"))).await;
+            assert_eq!(r.status(), StatusCode::BAD_REQUEST, "{bad}");
+        }
+    }
+
+    #[tokio::test]
+    async fn thumbnails_are_proxied_with_the_users_key_and_ids_are_checked() {
+        let env = setup_with_immich("thumb").await;
+        let r = send(&env, page("/immich/people/aaaa-1111/thumbnail", Some(&env.tim))).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_eq!(r.headers()[header::CONTENT_TYPE], "image/jpeg");
+        assert!(r.headers()[header::CACHE_CONTROL].to_str().unwrap().starts_with("private"));
+        assert_eq!(text(r).await, "JPEG:aaaa-1111");
+        let r = send(&env, page("/immich/people/..%2Fusers/thumbnail", Some(&env.tim))).await;
+        assert_eq!(r.status(), StatusCode::NOT_FOUND);
+        let r = send(&env, page("/immich/people/aaaa-1111/thumbnail", None)).await;
+        assert_eq!(r.status(), StatusCode::SEE_OTHER);
+    }
+}

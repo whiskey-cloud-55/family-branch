@@ -41,11 +41,21 @@ Built for other people to run, so no secret is hand-edited into an `.env`.
 
 ## Data model
 
-One record per person: contact fields, relationships, Immich person ID, journal links. Journal entries are dated and link to people.
+Schema v1 (2026-12-10, `src/db.rs`; version in `PRAGMA user_version`):
+
+- **Every person belongs to one Immich account** (`person.owner_user_id`), so each account has its own tree. Deleting an account removes its people.
+- **One row per value** in `person_field` (`kind`, `label`, `value`): name parts, nickname, birthday, each phone/email/address, org, title, website, note, and related names (Apple's "Mother", "Spouse"...). Kinds and their sharing category are listed in `src/people.rs` (`KINDS`).
+- **Privacy, two levels:** `person_field.private` (this field on this person) and `private_kind` (this kind for everyone in the owner's tree). A field is private if either is set. Sharing (step 5) must hide private fields last, after every share setting.
+- **Sharing categories:** names; relationships (related names); contact details (birthday, phone, email, address, org, title, website, note). Faces and journal are added with their features. *Birthday is filed under contact details, so it's hidden by the default share settings.*
+- **Re-import** matches by vCard UID, or by name when the card has none (Apple's exports have no UID), and updates in place, keeping per-field private marks on unchanged values.
+- **Schema v2 (2026-12-10):** `person.is_self` marks the account owner's own person, the root of their tree (created on first visit, at most one per owner). Relationships: `parent` (person_a is a parent of person_b), `partner`, `sibling` (stored once, person_a < person_b); unique per pair and kind. Two people can't be parent/child and also partners or siblings, or each other's parent.
+- **Immich link:** `person.immich_person_id`, at most one person per face per owner. Picked on the person page from the user's own (non-hidden) Immich people, with name matches suggested. Thumbnails are proxied through `/immich/people/{id}/thumbnail` with the user's key; ids are checked to be UUID-shaped before they go into an Immich URL.
+- **Tree (`src/tree.rs`):** breadth-first from the owner, so each person gets their closest connection; generations from relationships (parents above, children below); gender-neutral labels (Parent, Child, Partner, Sibling, Grandparent, Aunt or uncle, Niece or nephew, Cousin, Parent-in-law, Child-in-law, Sibling-in-law, Step-parent, Stepchild, else Relative). People with no path to the owner are listed separately. First pass: rows by generation, no connecting lines yet.
+- `journal_entry`, `journal_person` exist (owner-scoped) but nothing writes them yet.
 
 ## Imports
 
-- Contacts export (vCard)
+- Contacts export (vCard 3.0/4.0; Apple Contacts: File → Export → Export vCard), uploaded on the People page. Photos and social profiles are skipped and listed in the import summary; faces will come from Immich. Quoted-printable (vCard 2.1) values are skipped. Real exports stay in gitignored `data/imports/`; tests use made-up cards.
 - Apple Notes Markdown export (journal material)
 
 ## Host

@@ -168,3 +168,85 @@ pub async fn delete_key(http: &Client, base: &str, token: &str, id: &str) -> Res
         _ => Err(unexpected(r).await),
     }
 }
+
+/// Immich ids are UUIDs. Checked before an id goes into an Immich URL, so a
+/// crafted id can't reach a different endpoint.
+pub fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
+}
+
+/// A person (a recognised face) in the user's Immich library.
+#[derive(Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ImmichPerson {
+    pub id: String,
+    /// Empty until someone names the face in Immich.
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub is_hidden: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PeoplePage {
+    people: Vec<ImmichPerson>,
+    #[serde(default)]
+    has_next_page: bool,
+}
+
+/// Every non-hidden person in the user's library (needs `person.read`).
+pub async fn list_people(http: &Client, base: &str, key: &str) -> Result<Vec<ImmichPerson>, ImmichError> {
+    let mut all = Vec::new();
+    for page in 1..=100 {
+        let r = http
+            .get(format!("{base}/api/people"))
+            .header("x-api-key", key)
+            .query(&[("page", page), ("size", 500)])
+            .send()
+            .await
+            .map_err(unreachable)?;
+        if !r.status().is_success() {
+            return Err(unexpected(r).await);
+        }
+        let code = r.status().as_u16();
+        let p: PeoplePage = r
+            .json()
+            .await
+            .map_err(|e| ImmichError::Unexpected(code, e.to_string()))?;
+        all.extend(p.people.into_iter().filter(|p| !p.is_hidden));
+        if !p.has_next_page {
+            break;
+        }
+    }
+    Ok(all)
+}
+
+/// A person's face thumbnail: (content type, bytes). Needs `person.read`.
+pub async fn person_thumbnail(
+    http: &Client,
+    base: &str,
+    key: &str,
+    person_id: &str,
+) -> Result<(String, Vec<u8>), ImmichError> {
+    if !valid_id(person_id) {
+        return Err(ImmichError::Unexpected(400, "invalid person id".into()));
+    }
+    let r = http
+        .get(format!("{base}/api/people/{person_id}/thumbnail"))
+        .header("x-api-key", key)
+        .send()
+        .await
+        .map_err(unreachable)?;
+    if !r.status().is_success() {
+        return Err(unexpected(r).await);
+    }
+    let ct = r
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("image/jpeg")
+        .to_string();
+    let bytes = r.bytes().await.map_err(unreachable)?;
+    Ok((ct, bytes.to_vec()))
+}

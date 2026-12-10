@@ -19,27 +19,6 @@ CREATE TABLE IF NOT EXISTS session (
   immich_user_id TEXT NOT NULL REFERENCES account(immich_user_id) ON DELETE CASCADE,
   expires_at INTEGER NOT NULL
 );
-CREATE TABLE IF NOT EXISTS person (
-  id INTEGER PRIMARY KEY,
-  display_name TEXT NOT NULL,
-  immich_person_id TEXT UNIQUE,
-  contact_json TEXT NOT NULL DEFAULT '{}'
-);
-CREATE TABLE IF NOT EXISTS relationship (
-  id INTEGER PRIMARY KEY,
-  person_a INTEGER NOT NULL REFERENCES person(id),
-  person_b INTEGER NOT NULL REFERENCES person(id),
-  kind TEXT NOT NULL  -- parent, spouse, sibling, ...
-);
-CREATE TABLE IF NOT EXISTS journal_entry (
-  id INTEGER PRIMARY KEY,
-  entry_date TEXT NOT NULL,
-  body_md TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS journal_person (
-  entry_id INTEGER NOT NULL REFERENCES journal_entry(id),
-  person_id INTEGER NOT NULL REFERENCES person(id)
-);
 ";
 
 pub fn open(path: &str) -> rusqlite::Result<Connection> {
@@ -52,7 +31,113 @@ pub fn open(path: &str) -> rusqlite::Result<Connection> {
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
     conn.execute_batch(SCHEMA)?;
+    migrate(&conn)?;
     Ok(conn)
+}
+
+/// People data, version 1: every person belongs to one Immich account (the tree's owner).
+const PEOPLE_V1: &str = "
+CREATE TABLE person (
+  id INTEGER PRIMARY KEY,
+  owner_user_id TEXT NOT NULL REFERENCES account(immich_user_id) ON DELETE CASCADE,
+  display_name TEXT NOT NULL,
+  immich_person_id TEXT,
+  -- Matches a re-imported contact to this row: 'uid:<vCard UID>' or 'fn:<lower-cased name>'.
+  source_key TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (owner_user_id, immich_person_id),
+  UNIQUE (owner_user_id, source_key)
+);
+-- One row per value: name parts, birthday, each phone/email/address, related names...
+CREATE TABLE person_field (
+  id INTEGER PRIMARY KEY,
+  person_id INTEGER NOT NULL REFERENCES person(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  label TEXT NOT NULL DEFAULT '',
+  value TEXT NOT NULL,
+  position INTEGER NOT NULL DEFAULT 0,
+  private INTEGER NOT NULL DEFAULT 0  -- private for this person only
+);
+CREATE INDEX person_field_person ON person_field(person_id);
+-- A field kind the owner marked private for everyone in their tree (e.g. every birthday).
+CREATE TABLE private_kind (
+  owner_user_id TEXT NOT NULL REFERENCES account(immich_user_id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  PRIMARY KEY (owner_user_id, kind)
+);
+CREATE TABLE relationship (
+  id INTEGER PRIMARY KEY,
+  owner_user_id TEXT NOT NULL REFERENCES account(immich_user_id) ON DELETE CASCADE,
+  person_a INTEGER NOT NULL REFERENCES person(id) ON DELETE CASCADE,
+  person_b INTEGER NOT NULL REFERENCES person(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL  -- parent, spouse, sibling, ...
+);
+CREATE TABLE journal_entry (
+  id INTEGER PRIMARY KEY,
+  owner_user_id TEXT NOT NULL REFERENCES account(immich_user_id) ON DELETE CASCADE,
+  entry_date TEXT NOT NULL,
+  body_md TEXT NOT NULL
+);
+CREATE TABLE journal_person (
+  entry_id INTEGER NOT NULL REFERENCES journal_entry(id) ON DELETE CASCADE,
+  person_id INTEGER NOT NULL REFERENCES person(id) ON DELETE CASCADE
+);
+";
+
+fn table_rows(c: &Connection, table: &str) -> rusqlite::Result<i64> {
+    let exists: i64 = c.query_row(
+        "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
+        [table],
+        |r| r.get(0),
+    )?;
+    if exists == 0 {
+        return Ok(0);
+    }
+    c.query_row(&format!("SELECT count(*) FROM \"{table}\""), [], |r| r.get(0))
+}
+
+/// Schema versions live in `PRAGMA user_version`.
+fn migrate(c: &Connection) -> rusqlite::Result<()> {
+    let version: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if version < 1 {
+        // Version 0 had placeholder people tables with no owner. Nothing ever wrote to
+        // them, so they are replaced. Refuse rather than drop anything that has data.
+        for t in ["person", "relationship", "journal_entry", "journal_person"] {
+            if table_rows(c, t)? > 0 {
+                return Err(rusqlite::Error::SqliteFailure(
+                    rusqlite::ffi::Error::new(1),
+                    Some(format!("migration to v1: table {t} unexpectedly has data; not dropping it")),
+                ));
+            }
+        }
+        c.execute_batch(&format!(
+            "BEGIN;
+             DROP TABLE IF EXISTS journal_person;
+             DROP TABLE IF EXISTS journal_entry;
+             DROP TABLE IF EXISTS relationship;
+             DROP TABLE IF EXISTS person;
+             {people}
+             PRAGMA user_version = 1;
+             COMMIT;",
+            people = PEOPLE_V1
+        ))?;
+    }
+    if version < 2 {
+        // v2: the account owner is a person in their own tree (the root), and a
+        // relationship can't be recorded twice. relationship kinds: 'parent'
+        // (person_a is a parent of person_b), 'partner' and 'sibling' (stored with
+        // person_a < person_b).
+        c.execute_batch(
+            "BEGIN;
+             ALTER TABLE person ADD COLUMN is_self INTEGER NOT NULL DEFAULT 0;
+             CREATE UNIQUE INDEX person_one_self ON person(owner_user_id) WHERE is_self = 1;
+             CREATE UNIQUE INDEX relationship_unique ON relationship(owner_user_id, person_a, person_b, kind);
+             PRAGMA user_version = 2;
+             COMMIT;",
+        )?;
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, PartialEq)]
