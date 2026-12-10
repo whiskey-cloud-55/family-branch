@@ -17,24 +17,46 @@ pub fn esc(s: &str) -> String {
 }
 
 const HEAD: &str = r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Family Branch</title><style>
-body{font:16px/1.5 system-ui,sans-serif;max-width:46rem;margin:1.5rem auto 4rem;padding:0 1rem;color:#222;background:#fff}
-label{display:block}input,button{font:inherit;padding:.5rem;width:100%;box-sizing:border-box;margin:.25rem 0 .75rem}
-button{cursor:pointer}button.small,form.inline button{width:auto;padding:.2rem .6rem;margin:0}form.inline{display:inline;margin:0}
-table{border-collapse:collapse;width:100%}td,th{padding:.35rem .4rem;border-bottom:1px solid #8884;text-align:left;vertical-align:top}.tag{font-size:.8rem;padding:.05rem .4rem;border-radius:.6rem;background:#b0002022;white-space:nowrap}nav{margin-bottom:1rem}
-.tree{border:1px solid #8884;border-radius:.8rem;padding:.5rem 1rem}.gen{display:flex;flex-wrap:wrap;justify-content:center;gap:1rem;padding:1rem 0}.tree .gen+.gen{border-top:1px dashed #8886}
-.card{display:flex;flex-direction:column;align-items:center;width:7.5rem;text-align:center;text-decoration:none;color:inherit}.card .name{font-weight:600;line-height:1.2;margin-top:.3rem}.rel{font-size:.8rem;color:#777}
-.face{width:5rem;height:5rem;border-radius:50%;object-fit:cover;background:#8883;display:inline-flex;align-items:center;justify-content:center;font-size:1.6rem;vertical-align:middle}.small-face{width:2.5rem;height:2.5rem;font-size:1rem}.person-title .face{width:3.5rem;height:3.5rem;font-size:1.3rem;margin-right:.4rem}
-.faces{display:flex;flex-wrap:wrap;gap:.6rem}.facepick{margin:0}.facepick button{width:6.5rem;margin:0;padding:.4rem;display:flex;flex-direction:column;align-items:center;gap:.2rem;background:none;border:1px solid #8885;border-radius:.6rem;color:inherit}.facepick img{width:4.5rem;height:4.5rem;border-radius:50%;object-fit:cover;background:#8883}
-.rel-add select{font:inherit;padding:.3rem;margin:0 .2rem}select,textarea{font:inherit;padding:.5rem;width:100%;box-sizing:border-box;margin:.25rem 0 .75rem}.rel-add select{width:auto}
-details.add{margin:.6rem 0}details.add summary{cursor:pointer;color:#2a7}details.add form{margin-top:.5rem}.rel-add button{width:auto;margin-left:.3rem}.notice{padding:.6rem .8rem;border-left:4px solid #2a7;background:#2a71}.err{color:#b00020}.muted{color:#666;font-size:.9rem}section{margin-top:2rem}
-header.top{display:flex;align-items:center;gap:1.25rem;padding-bottom:.75rem;margin-bottom:1.5rem;border-bottom:1px solid #8884}
-.brand{font-size:1.35rem;font-weight:700;text-decoration:none;color:inherit}nav.main{display:flex;gap:1rem;flex:1}nav.main a{color:inherit}
+*{box-sizing:border-box}body{margin:0;font:16px/1.55 system-ui,-apple-system,sans-serif;color:#1F2A24;background:#FAF9F5}
+a{color:#1F4F85}a:hover{color:#1F5C42}h1{font-size:36px;font-weight:600;letter-spacing:-.01em;margin:0}h2{font-size:22px;font-weight:600;margin:0 0 12px}h3{font-size:18px;font-weight:600;margin:16px 0 8px}h4{font-size:15px;margin:16px 0 4px}
+main{max-width:1240px;margin:0 auto;padding:40px 40px 72px}main.narrow{max-width:960px}
+.subtitle{color:#4A5750;margin:4px 0 0}.muted{color:#4A5750;font-size:14px}.err{color:#B3261E;font-weight:500}
+.notice{padding:12px 16px;border-radius:12px;background:#E1EEE6;color:#1F2A24}
+.box{background:#fff;border:1px solid #DDE4DD;border-radius:16px;padding:24px 28px;margin-top:24px}
+label{display:block;font-size:14px;font-weight:600;color:#4A5750}
+input,select,textarea{font:inherit;font-weight:400;color:#1F2A24;width:100%;padding:10px 14px;margin:6px 0 14px;border:1px solid #C9D3CB;border-radius:10px;background:#fff}
+button,.btn{font:inherit;font-size:16px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 22px;border-radius:12px;border:0;background:#1F5C42;color:#fff;text-decoration:none}
+.btn:hover{color:#fff}.btn.outline,button.outline{background:transparent;border:1.5px solid #2F6FB0;color:#1F4F85}
+form.inline{display:inline;margin:0}form.inline button{min-height:34px;padding:0 12px;font-size:14px;border-radius:9px;background:transparent;border:1.5px solid #2F6FB0;color:#1F4F85}
+table{border-collapse:collapse;width:100%}td,th{padding:10px 8px;border-bottom:1px solid #EDF1ED;text-align:left;vertical-align:top}
+.tag,.chip{display:inline-block;font-size:13px;font-weight:600;padding:3px 12px;border-radius:14px;white-space:nowrap}.tag{background:#FBE3D2;color:#8A3E0C}.chip{background:#E1EEE6;color:#1F5C42;text-decoration:none;margin:0 6px 6px 0}.chip.blue{background:#DCE9F7;color:#1F4F85}
+.t0{background:#CFE6DA;color:#1F5C42}.t1{background:#FBE3D2;color:#8A3E0C}.t2{background:#DCE9F7;color:#1F4F85}
+.face{width:80px;height:80px;border-radius:50%;object-fit:cover;display:inline-flex;align-items:center;justify-content:center;font-size:26px;font-weight:600;vertical-align:middle;flex:none}.small-face{width:40px;height:40px;font-size:14px}.person-title .face{width:64px;height:64px;font-size:22px;margin-right:12px}
+.faces{display:flex;flex-wrap:wrap;gap:12px}.facepick{margin:0}.facepick button{width:120px;min-height:0;padding:10px;display:flex;flex-direction:column;align-items:center;gap:4px;background:#fff;border:1px solid #DDE4DD;border-radius:12px;color:#1F2A24;font-size:14px;font-weight:600}.facepick button:hover{border-color:#2F6FB0}.facepick img{width:72px;height:72px;border-radius:50%;object-fit:cover;background:#EDF1ED}.rel{font-size:12px;color:#4A5750;font-weight:500}
+.rel-add select{width:auto;margin:0 6px}.rel-add button{margin-left:6px}
+details.add{margin:12px 0}details.add summary{cursor:pointer;color:#1F5C42;font-weight:600}details.add form{margin-top:12px;max-width:520px}
+header.top{display:flex;align-items:center;gap:32px;flex-wrap:wrap;padding:16px 40px;min-height:72px;background:#FAF9F5;border-bottom:1px solid #DDE4DD}
+.brand{display:flex;align-items:center;gap:12px;text-decoration:none;color:#1F2A24;font-size:20px;font-weight:600}.brand:hover{color:#1F2A24}
+nav.main{display:flex;gap:4px;flex-wrap:wrap}nav.main a{padding:10px 16px;border-radius:20px;text-decoration:none;font-weight:500;color:#1F2A24}nav.main a.on{font-weight:600;color:#1F5C42;background:#E1EEE6}
+.spacer{flex:1 1 0}form.search input{width:240px;height:40px;margin:0;padding:0 16px;border-radius:20px}
 details.account{position:relative}details.account summary{list-style:none;cursor:pointer;border-radius:50%}details.account summary::-webkit-details-marker{display:none}
-details.account summary:focus-visible{outline:2px solid #2a7;outline-offset:2px}.avatar{width:2.4rem;height:2.4rem;border-radius:50%;object-fit:cover;background:#8883;display:flex;align-items:center;justify-content:center}
-.menu{position:absolute;right:0;top:2.9rem;min-width:16rem;background:#fff;border:1px solid #8886;border-radius:.6rem;box-shadow:0 8px 24px #0003;padding:.4rem 0;z-index:10}
-.menu>*{display:block;margin:0;padding:.45rem 1rem}.menu hr{padding:0;border:0;border-top:1px solid #8884;margin:.3rem 0}.menu a{color:inherit;text-decoration:none}.menu a:hover,.menu button:hover{background:#8882}
-.menu form{padding:0}.menu button{width:100%;margin:0;padding:.45rem 1rem;text-align:left;background:none;border:0;color:inherit}
-@media(prefers-color-scheme:dark){body{background:#111;color:#ddd}.muted{color:#999}.err{color:#ff8a80}.menu{background:#1c1c1c}}
+details.account summary:focus-visible{outline:2px solid #2F6FB0;outline-offset:2px}.avatar{width:40px;height:40px;border-radius:50%;object-fit:cover;background:#DCE9F7;color:#1F4F85;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:600}
+.menu{position:absolute;right:0;top:50px;min-width:260px;background:#fff;border:1px solid #DDE4DD;border-radius:14px;box-shadow:0 8px 24px #1F2A2422;padding:6px 0;z-index:10}
+.menu>*{display:block;margin:0;padding:8px 16px}.menu hr{padding:0;border:0;border-top:1px solid #EDF1ED;margin:6px 0}.menu a{color:#1F2A24;text-decoration:none}.menu a:hover,.menu button:hover{background:#F3F7F4}
+.menu form{padding:0}.menu button{width:100%;min-height:0;padding:8px 16px;justify-content:flex-start;font-weight:500;background:none;border-radius:0;color:#1F2A24}
+.tree-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;margin-bottom:24px}
+.legend{display:flex;align-items:center;gap:20px;flex-wrap:wrap;font-size:14px;color:#4A5750}.legend span.k{display:inline-flex;align-items:center;gap:6px}
+.sw-sel{width:14px;height:14px;border-radius:4px;border:2px solid #2F6FB0}.sw-bd{width:14px;height:14px;border-radius:7px;background:#E07A2F}
+.toggle{display:flex;gap:4px;padding:4px;border-radius:12px;background:#EDF1ED}.toggle a{min-height:40px;display:flex;align-items:center;padding:0 16px;border-radius:9px;color:#1F2A24;text-decoration:none;font-size:15px;font-weight:500}.toggle a.on{background:#fff;color:#1F5C42;font-weight:600}
+.tree-row{display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start}.tree-wrap{flex:1 1 600px;min-width:0;overflow-x:auto;background:#F3F7F4;border:1px solid #DDE4DD;border-radius:16px}
+.canvas{position:relative}.ln{position:absolute;background:#B9C8BE}
+.tcard{position:absolute;width:168px;height:68px;padding:0 12px;display:flex;align-items:center;gap:10px;background:#fff;border:1px solid #C9D3CB;border-radius:12px;text-decoration:none;color:#1F2A24}.tcard:hover{color:#1F2A24;border-color:#2F6FB0}.tcard.sel{border:2px solid #2F6FB0}
+.tcard .av{flex:0 0 40px;width:40px;height:40px;border-radius:20px;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:600;object-fit:cover}
+.tcard .nm{display:flex;flex-direction:column;min-width:0}.tcard .nm b{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tcard .nm span{font-size:12px;color:#4A5750;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bday{position:absolute;padding:3px 10px;border-radius:12px;background:#FBE3D2;color:#8A3E0C;font-size:12px;font-weight:600}
+.loose{display:flex;flex-wrap:wrap;gap:12px}.loose .tcard{position:static}
+.panel{flex:1 1 288px;max-width:320px;min-width:260px;background:#fff;border:1px solid #DDE4DD;border-radius:16px;padding:24px;display:flex;flex-direction:column;gap:16px}
+.panel .who{display:flex;align-items:center;gap:14px}.panel .who .face{width:64px;height:64px;font-size:22px}.panel h2{margin:0}.panel .grp{display:flex;flex-direction:column;gap:6px}.panel .grp>span{font-size:13px;font-weight:600;color:#4A5750}.panel .first{padding-top:12px;border-top:1px solid #EDF1ED}
 </style></head><body>"#;
 
 /// Closes the account menu on an outside click or Escape. The menu works without it.
@@ -43,7 +65,7 @@ document.addEventListener('click',function(e){document.querySelectorAll('details
 document.addEventListener('keydown',function(e){if(e.key==='Escape')document.querySelectorAll('details.account[open]').forEach(function(d){d.removeAttribute('open');d.querySelector('summary').focus()})});
 </script>"#;
 
-const PERSON_ICON: &str = r#"<svg class="avatar" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><circle cx="12" cy="9" r="4" fill="currentColor" opacity=".75"/><path d="M4 20c1.5-4 4.5-5.5 8-5.5s6.5 1.5 8 5.5" fill="currentColor" opacity=".75"/></svg>"#;
+const LOGO: &str = r##"<svg viewBox="0 0 200 200" width="40" height="40" aria-hidden="true"><rect width="200" height="200" rx="44" fill="#2F7D5B"/><path d="M58 100 C 76 48, 150 48, 192 100 C 150 152, 76 152, 58 100 Z" fill="#FAF9F5"/><path d="M18 68 C 44 68, 52 92, 70 97" fill="none" stroke="#FAF9F5" stroke-width="9" stroke-linecap="round"/><path d="M18 132 C 44 132, 52 108, 70 103" fill="none" stroke="#FAF9F5" stroke-width="9" stroke-linecap="round"/><text x="78" y="120" font-size="78" font-weight="700" font-family="system-ui, -apple-system, sans-serif" fill="#174A35">ch</text></svg>"##;
 
 /// What the account menu shows for the signed-in user.
 pub struct AccountMenu<'a> {
@@ -53,19 +75,23 @@ pub struct AccountMenu<'a> {
     pub face: Option<String>,
 }
 
-/// The top bar: name, main links and (when signed in) the account menu.
-fn top(menu: Option<&AccountMenu>) -> String {
+/// The top bar. `active`: "tree", "people" or "" (none).
+fn top(menu: Option<&AccountMenu>, active: &str) -> String {
+    let brand = format!(r#"<a class="brand" href="/">{LOGO}<span>Family Branch</span></a>"#);
     let Some(m) = menu else {
-        return r#"<header class="top"><span class="brand">Family Branch</span></header>"#.to_string();
+        return format!(r#"<header class="top">{brand}</header>"#);
     };
     let avatar = match &m.face {
         Some(iid) => format!(r#"<img class="avatar" src="/immich/people/{}/thumbnail" alt="">"#, esc(iid)),
-        None => PERSON_ICON.to_string(),
+        None => format!(r#"<span class="avatar">{}</span>"#, esc(&initials(&m.account.name))),
     };
+    let on = |name: &str| if active == name { r#" class="on" aria-current="page""# } else { "" };
     let status = if m.connected { "Connected to Immich" } else { "Not connected to Immich" };
     format!(
-        r#"<header class="top"><a class="brand" href="/">Family Branch</a>
-<nav class="main"><a href="/">Tree</a><a href="/people">People</a></nav>
+        r#"<header class="top">{brand}
+<nav class="main"><a href="/"{tree}>Tree</a><a href="/people"{people}>People</a></nav>
+<span class="spacer"></span>
+<form class="search" method="get" action="/people" role="search"><input type="search" name="q" aria-label="Search people" placeholder="Search people"></form>
 <details class="account"><summary aria-label="Account menu for {name}" title="{name}">{avatar}</summary>
 <div class="menu">
 <p><strong>{name}</strong><br><span class="muted">{email}</span></p>
@@ -74,13 +100,15 @@ fn top(menu: Option<&AccountMenu>) -> String {
 <form method="post" action="/logout"><button type="submit">Sign out</button></form>
 <a href="/disconnect">Disconnect from Immich…</a>
 </div></details></header>{script}"#,
+        tree = on("tree"),
+        people = on("people"),
         name = esc(&m.account.name),
         email = esc(&m.account.email),
         script = MENU_SCRIPT,
     )
 }
 
-const FOOT: &str = "</body></html>";
+const FOOT: &str = "</main></body></html>";
 
 fn error_block(error: Option<&str>) -> String {
     error
@@ -90,28 +118,19 @@ fn error_block(error: Option<&str>) -> String {
 
 pub fn login(error: Option<&str>, email: &str) -> String {
     format!(
-        r#"{head}{top}<p>Sign in with your Immich account.</p>{err}
-<form method="post" action="/login">
+        r#"{head}{top}<main class="narrow"><div class="box" style="max-width:520px">
+<h1>Sign in</h1><p class="subtitle">Use your Immich account.</p>{err}
+<form method="post" action="/login" style="margin-top:20px">
 <label>Email<input name="email" type="email" autocomplete="username" required value="{email}"></label>
 <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
 <button type="submit">Sign in</button>
 </form>
 <p class="muted">The first time you sign in, Family Branch creates its own read-only key in Immich, named “Family Branch”. Your password is used once to do that and is never stored. You can revoke the key at any time in Immich under Account Settings → API Keys.</p>
-{foot}"#,
+</div>{foot}"#,
         head = HEAD,
-        top = top(None),
+        top = top(None, ""),
         err = error_block(error),
         email = esc(email),
-        foot = FOOT,
-    )
-}
-
-pub fn home(menu: &AccountMenu, error: Option<&str>, main: &str) -> String {
-    format!(
-        "{head}{top}{err}{main}{foot}",
-        head = HEAD,
-        top = top(Some(menu)),
-        err = error_block(error),
         foot = FOOT,
     )
 }
@@ -119,16 +138,16 @@ pub fn home(menu: &AccountMenu, error: Option<&str>, main: &str) -> String {
 /// Confirm disconnecting: needs the Immich password, so it's a page, not a menu item.
 pub fn disconnect(menu: &AccountMenu, error: Option<&str>) -> String {
     format!(
-        r#"{head}{top}<h2>Disconnect from Immich</h2>{err}
+        r#"{head}{top}<main class="narrow"><div class="box" style="max-width:560px">
+<h1>Disconnect from Immich</h1>{err}
 <p>This revokes Family Branch's read-only key in Immich, deletes it here, and signs you out on every device. Your people and tree stay; sign in again to reconnect.</p>
 <form method="post" action="/disconnect">
 <label>Immich password<input name="password" type="password" autocomplete="current-password" required autofocus></label>
-<button type="submit">Disconnect</button>
-</form>
-<p><a href="/">Cancel</a></p>
+<button type="submit">Disconnect</button> <a class="btn outline" href="/">Cancel</a>
+</form></div>
 {foot}"#,
         head = HEAD,
-        top = top(Some(menu)),
+        top = top(Some(menu), ""),
         err = error_block(error),
         foot = FOOT,
     )
@@ -142,6 +161,11 @@ fn initials(name: &str) -> String {
         .to_uppercase()
 }
 
+/// Green, orange or blue initials, steady per person.
+fn tint(id: i64) -> &'static str {
+    ["t0", "t1", "t2"][id.rem_euclid(3) as usize]
+}
+
 /// A round face: the linked Immich thumbnail, or initials.
 fn face(person: &PersonView, class: &str) -> String {
     match &person.immich_person_id {
@@ -151,54 +175,213 @@ fn face(person: &PersonView, class: &str) -> String {
             iid = esc(iid),
         ),
         None => format!(
-            r#"<span class="{class} initials" aria-hidden="true">{}</span>"#,
+            r#"<span class="{class} {tint}" aria-hidden="true">{}</span>"#,
             esc(&initials(&person.display_name)),
             class = class,
+            tint = tint(person.id),
         ),
     }
 }
 
-fn card(person: &PersonView, relation: &str) -> String {
+fn field_value<'a>(p: &'a PersonView, kind: &str) -> Option<&'a str> {
+    p.fields.iter().find(|f| f.kind == kind).map(|f| f.value.as_str())
+}
+
+/// "1941 to 2016", "Born 1944", "Died 2016", or None.
+fn lifespan(p: &PersonView) -> Option<String> {
+    let born = field_value(p, "birthday").and_then(tree::year);
+    let died = field_value(p, "death").and_then(tree::year);
+    match (born, died) {
+        (Some(b), Some(d)) => Some(format!("{b} to {d}")),
+        (Some(b), None) => Some(format!("Born {b}")),
+        (None, Some(d)) => Some(format!("Died {d}")),
+        (None, None) => None,
+    }
+}
+
+/// "Dec 18" if a living person's birthday is within the next 60 days.
+fn birthday_soon(p: &PersonView, today: (i64, u32, u32)) -> Option<String> {
+    if field_value(p, "death").is_some() {
+        return None;
+    }
+    let (m, d) = tree::month_day(field_value(p, "birthday")?)?;
+    (tree::days_until(today, (m, d)) <= 60).then(|| format!("{} {d}", tree::month_name(m)))
+}
+
+fn tree_card(p: &PersonView, relation: &str, href: &str, selected: bool, style: &str) -> String {
+    let av = match &p.immich_person_id {
+        Some(iid) => format!(r#"<img class="av" src="/immich/people/{}/thumbnail" alt="" loading="lazy">"#, esc(iid)),
+        None => format!(r#"<span class="av {}">{}</span>"#, tint(p.id), esc(&initials(&p.display_name))),
+    };
+    let sub = lifespan(p).unwrap_or_else(|| relation.to_string());
     format!(
-        r#"<a class="card" href="/people/{id}">{face}<span class="name">{name}</span><span class="rel">{rel}</span></a>"#,
-        id = person.id,
-        face = face(person, "face"),
-        name = esc(&person.display_name),
-        rel = esc(relation),
+        r#"<a class="tcard{sel}" href="{href}" style="{style}"{cur}>{av}<span class="nm"><b>{name}</b><span>{sub}</span></span></a>"#,
+        sel = if selected { " sel" } else { "" },
+        cur = if selected { r#" aria-current="true""# } else { "" },
+        href = esc(href),
+        name = esc(&p.display_name),
+        sub = esc(&sub),
     )
 }
 
-pub fn tree_section(
-    t: &tree::Tree,
-    by_id: &HashMap<i64, &PersonView>,
-    no_relationships: bool,
-) -> String {
-    let mut rows = String::new();
-    for (_, nodes) in &t.rows {
-        let cards: String = nodes
-            .iter()
-            .filter_map(|n| by_id.get(&n.person_id).map(|p| card(p, &n.relation)))
-            .collect();
-        rows.push_str(&format!(r#"<div class="gen">{cards}</div>"#));
+fn name_chips(ids: &[i64], by_id: &HashMap<i64, &PersonView>, gens: usize) -> String {
+    ids.iter()
+        .filter_map(|id| by_id.get(id))
+        .map(|p| format!(r#"<a class="chip" href="/?p={}&amp;g={gens}">{}</a>"#, p.id, esc(&p.display_name)))
+        .collect()
+}
+
+pub struct TreeView<'a> {
+    pub tree: &'a tree::Tree,
+    pub layout: &'a tree::Layout,
+    pub by_id: &'a HashMap<i64, &'a PersonView>,
+    pub rels: &'a [RelationshipRow],
+    pub selected: i64,
+    /// Generations asked for (2, 3 or 4).
+    pub gens: usize,
+}
+
+/// The home page: the family tree with a panel for the selected person.
+pub fn tree_page(menu: &AccountMenu, v: &TreeView) -> String {
+    let today = tree::today();
+    let relation_of: HashMap<i64, &str> = v
+        .tree
+        .rows
+        .iter()
+        .flat_map(|(_, r)| r)
+        .map(|n| (n.person_id, n.relation.as_str()))
+        .collect();
+    let mut canvas = String::new();
+    for l in &v.layout.lines {
+        canvas.push_str(&format!(
+            r#"<div class="ln" style="left:{}px;top:{}px;width:{}px;height:{}px"></div>"#,
+            l.x, l.y, l.w, l.h
+        ));
     }
-    let hint = if no_relationships {
-        r#"<p class="notice">Your tree starts with you. Open someone on the <a href="/people">People</a> page and add how they're related, e.g. “Avery is the child of you”. Link each person to their face in Immich there too.</p>"#
+    for c in &v.layout.cards {
+        let Some(p) = v.by_id.get(&c.person_id) else { continue };
+        let href = format!("/?p={}&g={}", p.id, v.gens);
+        let style = format!("left:{}px;top:{}px", c.x, c.y);
+        canvas.push_str(&tree_card(p, relation_of.get(&p.id).copied().unwrap_or(""), &href, p.id == v.selected, &style));
+        if let Some(b) = birthday_soon(p, today) {
+            canvas.push_str(&format!(
+                r#"<span class="bday" style="left:{}px;top:{}px" title="Birthday soon">{}</span>"#,
+                c.x + tree::CARD_W - 74,
+                c.y - 22,
+                esc(&b)
+            ));
+        }
+    }
+    let toggle: String = [2, 3, 4]
+        .iter()
+        .map(|n| {
+            format!(
+                r#"<a href="/?p={p}&amp;g={n}"{on}>{n} generations</a>"#,
+                p = v.selected,
+                on = if *n == v.gens { r#" class="on" aria-current="true""# } else { "" },
+            )
+        })
+        .collect();
+    let hint = if v.rels.is_empty() {
+        r#"<p class="notice">Your tree starts with you. Open someone on the <a href="/people">People</a> page and add how they're related, for example “Sam is the child of you”. Link each person to their face in Immich there too.</p>"#
     } else {
         ""
     };
-    let unconnected = if t.unconnected.is_empty() {
+
+    // Side panel for the selected person.
+    let panel = match v.by_id.get(&v.selected) {
+        None => String::new(),
+        Some(p) => {
+            let mut parents = Vec::new();
+            let mut partners = Vec::new();
+            let mut children = Vec::new();
+            let mut siblings = Vec::new();
+            for r in v.rels {
+                if let Some((other, how)) = r.from_side(p.id) {
+                    // `how` is how p relates to other.
+                    match how {
+                        people::Relation::ChildOf => parents.push(other),
+                        people::Relation::ParentOf => children.push(other),
+                        people::Relation::PartnerOf => partners.push(other),
+                        people::Relation::SiblingOf => siblings.push(other),
+                    }
+                }
+            }
+            let group = |title: &str, ids: &[i64], first: bool| {
+                if ids.is_empty() {
+                    String::new()
+                } else {
+                    format!(
+                        r#"<div class="grp{}"><span>{title}</span><div>{}</div></div>"#,
+                        if first { " first" } else { "" },
+                        name_chips(ids, v.by_id, v.gens)
+                    )
+                }
+            };
+            let groups = [
+                ("Parents", &parents),
+                ("Partner", &partners),
+                ("Children", &children),
+                ("Siblings", &siblings),
+            ];
+            let mut body = String::new();
+            let mut first = true;
+            for (t, ids) in groups {
+                if !ids.is_empty() {
+                    body.push_str(&group(t, ids, first));
+                    first = false;
+                }
+            }
+            if body.is_empty() {
+                body = r#"<p class="muted first" style="margin:0;padding-top:12px;border-top:1px solid #EDF1ED">No relatives added yet.</p>"#.into();
+            }
+            let sub = lifespan(p).unwrap_or_else(|| relation_of.get(&p.id).copied().unwrap_or("").to_string());
+            let linked = if p.immich_person_id.is_some() {
+                r#"<span class="chip blue" style="align-self:flex-start;margin:0">Linked to Immich</span>"#
+            } else {
+                ""
+            };
+            format!(
+                r#"<aside class="panel" aria-label="Selected person"><div class="who">{face}<div><h2>{name}</h2><span class="muted">{sub}</span></div></div>{linked}{body}
+<a class="btn" href="/people/{id}">Open profile</a><a class="btn outline" href="/people/{id}#relationships">Add a relative</a></aside>"#,
+                face = face(p, "face"),
+                name = esc(&p.display_name),
+                sub = esc(&sub),
+                id = p.id,
+            )
+        }
+    };
+
+    let unconnected = if v.tree.unconnected.is_empty() {
         String::new()
     } else {
-        let cards: String = t
+        let cards: String = v
+            .tree
             .unconnected
             .iter()
-            .filter_map(|id| by_id.get(id).map(|p| card(p, "Not linked yet")))
+            .filter_map(|id| v.by_id.get(id))
+            .map(|p| tree_card(p, "Not connected yet", &format!("/people/{}#relationships", p.id), false, ""))
             .collect();
         format!(
-            r#"<h3>Not connected to you yet</h3><p class="muted">Add a relationship on their page to place them in the tree.</p><div class="gen loose">{cards}</div>"#
+            r#"<section class="box"><h2>Not connected to you yet</h2><p class="muted">Open someone and add how they're related to place them in the tree.</p><div class="loose">{cards}</div></section>"#
         )
     };
-    format!(r#"<section id="tree"><h2>Your family tree</h2>{hint}<div class="tree">{rows}</div>{unconnected}</section>"#)
+    let count = v.by_id.len();
+    format!(
+        r#"{head}{top}<main>
+<div class="tree-head"><div><h1>Family tree</h1><p class="subtitle">{count} {noun} in your tree</p></div>
+<div class="legend"><span class="k"><span class="sw-sel"></span>Selected</span><span class="k"><span class="sw-bd"></span>Birthday soon</span><nav class="toggle" aria-label="Generations shown">{toggle}</nav></div></div>
+{hint}
+<div class="tree-row"><div class="tree-wrap"><div class="canvas" style="width:{w}px;height:{h}px">{canvas}</div></div>{panel}</div>
+{unconnected}
+{foot}"#,
+        head = HEAD,
+        top = top(Some(menu), "tree"),
+        noun = if count == 1 { "person" } else { "people" },
+        w = v.layout.width,
+        h = v.layout.height,
+        foot = FOOT,
+    )
 }
 
 fn toggle_form(action: &str, private: bool, text: &str) -> String {
@@ -212,7 +395,9 @@ fn toggle_form(action: &str, private: bool, text: &str) -> String {
 
 fn kind_label(kind: &str, label: &str) -> String {
     let name = people::kind(kind).map(|k| k.label).unwrap_or(kind);
-    if label.is_empty() {
+    if kind == "custom" && !label.is_empty() {
+        esc(label)
+    } else if label.is_empty() {
         esc(name)
     } else {
         format!("{} <span class=\"muted\">({})</span>", esc(name), esc(label))
@@ -224,7 +409,13 @@ pub fn people(
     list: &[PersonView],
     private_kinds: &HashSet<String>,
     notice: Option<&str>,
+    query: &str,
 ) -> String {
+    let q = query.trim().to_lowercase();
+    let list: Vec<&PersonView> = list
+        .iter()
+        .filter(|p| q.is_empty() || p.display_name.to_lowercase().contains(&q))
+        .collect();
     let notice = notice
         .map(|n| format!(r#"<p class="notice" role="status">{}</p>"#, esc(n)))
         .unwrap_or_default();
@@ -246,11 +437,15 @@ pub fn people(
 
     let mut people_html = String::new();
     if list.is_empty() {
-        people_html.push_str("<p class=\"muted\">No people yet. Import contacts above.</p>");
+        people_html.push_str(if q.is_empty() {
+            "<p class=\"muted\">No people yet. Import contacts above.</p>"
+        } else {
+            "<p class=\"muted\">No one matches that name.</p>"
+        });
     }
-    for p in list {
+    for p in &list {
         people_html.push_str(&format!(
-            r#"<section id="p{id}"><h3><a href="/people/{id}">{name}</a>{you}</h3><table>{rows}</table><details class="add"><summary>Add a detail</summary>{add}</details></section>"#,
+            r#"<section class="box" id="p{id}"><h3 style="margin-top:0"><a href="/people/{id}">{name}</a>{you}</h3><table>{rows}</table><details class="add"><summary>Add a detail</summary>{add}</details></section>"#,
             id = p.id,
             add = add_field_form(p.id, "people"),
             name = esc(&p.display_name),
@@ -259,7 +454,8 @@ pub fn people(
         ));
     }
     format!(
-        r#"{head}{top}<h2>People</h2>{notice}
+        r#"{head}{top}<main class="narrow"><h1>People</h1>{notice}{search}
+<section class="box"><h2>Add people</h2>
 <form method="post" action="/import" enctype="multipart/form-data">
 <label>Import contacts (vCard .vcf from Contacts: File → Export → Export vCard)
 <input type="file" name="file" accept=".vcf,text/vcard,text/x-vcard" multiple required></label>
@@ -268,19 +464,24 @@ pub fn people(
 <p class="muted">Importing the same contacts again updates them instead of adding duplicates; details you typed in are kept. Photos aren't imported; faces come from Immich. Open a person to link their face and add relationships.</p>
 <details class="add"><summary>Or add someone by hand</summary>
 <form method="post" action="/people/new"><label>Name<input name="name" required maxlength="200" autocomplete="off"></label><button type="submit">Add person</button></form>
-</details>
-<section id="private-for-everyone">
+</details></section>
+<section class="box" id="private-for-everyone">
 <h2>Private for everyone</h2>
 <p class="muted">A hidden kind is never shown to anyone you share with, for every person in your tree. You can also make a single field private on one person below. A field is hidden if either applies. You always see everything.</p>
 <table>{kinds}</table>
 </section>
-<h2>{count} {noun}</h2>
+<h2 style="margin-top:40px">{count} {noun}</h2>
 {people_html}
 {foot}"#,
         head = HEAD,
-        top = top(Some(menu)),
+        top = top(Some(menu), "people"),
         count = list.len(),
         noun = if list.len() == 1 { "person" } else { "people" },
+        search = if q.is_empty() {
+            String::new()
+        } else {
+            format!(r#"<p class="subtitle">Showing people matching “{}”. <a href="/people">Show everyone</a></p>"#, esc(query.trim()))
+        },
         foot = FOOT,
     )
 }
@@ -338,7 +539,7 @@ fn add_field_form(person_id: i64, from: &str) -> String {
     format!(
         r#"<form class="add-field" method="post" action="/people/{person_id}/fields"><input type="hidden" name="from" value="{from}">
 <label>Kind<select name="kind">{options}</select></label>
-<label>Label <span class="muted">(optional, e.g. “Work” or “Mother”)</span><input name="label" maxlength="100" autocomplete="off"></label>
+<label>Label <span class="muted">(optional, e.g. “Work”; for Other, the field's name, e.g. “Shoe size”)</span><input name="label" maxlength="100" autocomplete="off"></label>
 <label>Value<textarea name="value" rows="2" maxlength="4000" required></textarea></label>
 <button type="submit">Add detail</button></form>"#,
         from = esc(from),
@@ -455,13 +656,13 @@ of <select name="other" aria-label="person">{options}</select>
     };
 
     format!(
-        r#"{head}{top}<h2 class="person-title">{face} {name}{you}</h2>{notice}
-<section id="relationships"><h3>Relationships</h3><table>{rel_rows}</table>{add_form}</section>
-<section id="immich"><h3>Face in Immich</h3>{current}{picker}</section>
-<section id="details"><h3>Details</h3><table>{fields}</table><h4>Add a detail</h4>{add}</section>
+        r#"{head}{top}<main class="narrow"><h1 class="person-title" style="display:flex;align-items:center">{face} {name}{you}</h1>{notice}
+<section class="box" id="relationships"><h2>Relationships</h2><table>{rel_rows}</table>{add_form}</section>
+<section class="box" id="immich"><h2>Face in Immich</h2>{current}{picker}</section>
+<section class="box" id="details"><h2>Details</h2><table>{fields}</table><h4>Add a detail</h4>{add}</section>
 {foot}"#,
         head = HEAD,
-        top = top(Some(menu)),
+        top = top(Some(menu), "people"),
         face = face(p, "face"),
         you = if p.is_self { r#" <span class="muted">(you)</span>"# } else { "" },
         fields = field_rows(p, Some(p.id)),

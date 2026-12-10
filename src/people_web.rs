@@ -3,7 +3,7 @@
 
 use crate::{auth, db, immich, pages, people, tree, vcard, AppState};
 use axum::{
-    extract::{Multipart, Path, State},
+    extract::{Multipart, Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::{Html, IntoResponse, Redirect, Response},
     Form,
@@ -58,6 +58,10 @@ fn signed_in(s: &AppState, headers: &HeaderMap) -> Result<db::Account, Response>
 }
 
 fn render(s: &AppState, a: &db::Account, notice: Option<&str>, status: StatusCode) -> Response {
+    render_q(s, a, notice, status, "")
+}
+
+fn render_q(s: &AppState, a: &db::Account, notice: Option<&str>, status: StatusCode, q: &str) -> Response {
     let c = auth::conn(s);
     match (
         people::list_people(&c, &a.immich_user_id),
@@ -65,7 +69,7 @@ fn render(s: &AppState, a: &db::Account, notice: Option<&str>, status: StatusCod
     ) {
         (Ok(list), Ok(kinds)) => {
             drop(c);
-            (status, Html(pages::people(&account_menu(s, a), &list, &kinds, notice))).into_response()
+            (status, Html(pages::people(&account_menu(s, a), &list, &kinds, notice, q))).into_response()
         }
         (Err(e), _) | (_, Err(e)) => {
             warn!("loading people for {} failed: {e}", a.immich_user_id);
@@ -74,9 +78,23 @@ fn render(s: &AppState, a: &db::Account, notice: Option<&str>, status: StatusCod
     }
 }
 
-pub async fn list(State(s): State<AppState>, headers: HeaderMap) -> Response {
+#[derive(Deserialize, Default)]
+pub struct Search {
+    #[serde(default)]
+    pub q: String,
+}
+
+#[derive(Deserialize, Default)]
+pub struct TreeQuery {
+    /// Selected person.
+    pub p: Option<i64>,
+    /// Generations to show: 2, 3 or 4.
+    pub g: Option<usize>,
+}
+
+pub async fn list(State(s): State<AppState>, headers: HeaderMap, Query(q): Query<Search>) -> Response {
     match signed_in(&s, &headers) {
-        Ok(a) => render(&s, &a, None, StatusCode::OK),
+        Ok(a) => render_q(&s, &a, None, StatusCode::OK, &q.q),
         Err(r) => r,
     }
 }
@@ -292,7 +310,7 @@ fn user_key(s: &AppState, a: &db::Account) -> Option<String> {
 }
 
 /// Home: the signed-in user's family tree, rooted at them.
-pub async fn home(State(s): State<AppState>, headers: HeaderMap) -> Response {
+pub async fn home(State(s): State<AppState>, headers: HeaderMap, Query(q): Query<TreeQuery>) -> Response {
     let a = match signed_in(&s, &headers) {
         Ok(a) => a,
         Err(r) => return r,
@@ -313,8 +331,11 @@ pub async fn home(State(s): State<AppState>, headers: HeaderMap) -> Response {
     let ids: Vec<i64> = list.iter().map(|p| p.id).collect();
     let t = tree::build(me, &ids, &rels);
     let by_id: HashMap<i64, &people::PersonView> = list.iter().map(|p| (p.id, p)).collect();
-    let section = pages::tree_section(&t, &by_id, rels.is_empty());
-    Html(pages::home(&account_menu(&s, &a), None, &section)).into_response()
+    let gens = q.g.unwrap_or(3).clamp(2, 4);
+    let layout = tree::layout(&t, &rels, &tree::pick_generations(&t, gens));
+    let selected = q.p.filter(|p| by_id.contains_key(p)).unwrap_or(me);
+    let view = pages::TreeView { tree: &t, layout: &layout, by_id: &by_id, rels: &rels, selected, gens };
+    Html(pages::tree_page(&account_menu(&s, &a), &view)).into_response()
 }
 
 async fn render_person(
@@ -680,7 +701,7 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         let r = send(&env, page("/", Some(&env.tim))).await;
         assert_eq!(r.status(), StatusCode::OK);
         let body = text(r).await;
-        assert!(body.contains("Your family tree") && body.contains(">You<") && body.contains(">Tim<"));
+        assert!(body.contains("Family tree") && body.contains("<b>Tim</b>") && body.contains("You"));
         assert!(body.contains("Your tree starts with you"));
     }
 
@@ -696,7 +717,9 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         let r = send(&env, form(&format!("/people/{avery}/relationships"), &env.tim, &format!("relation=child&other={me}"))).await;
         assert_eq!(r.status(), StatusCode::SEE_OTHER);
         let body = text(send(&env, page("/", Some(&env.tim))).await).await;
-        assert!(body.contains("Avery Example") && body.contains(">Child<"));
+        // Her card shows her birth year (her contact has a birthday).
+        assert!(body.contains("<b>Avery Example</b><span>Born 2019</span>"));
+        assert!(body.contains(r#"class="ln""#), "connecting lines are drawn");
         assert!(!body.contains("Not connected to you yet"));
         // The person page says it from their side, and the link can be removed.
         let body = text(send(&env, page(&format!("/people/{avery}"), Some(&env.tim))).await).await;
@@ -866,5 +889,37 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         send(&env, upload(&env.tim, CARD)).await;
         let body = text(send(&env, page("/people", Some(&env.tim))).await).await;
         assert!(!body.contains("/delete\""), "only typed-in details can be removed");
+    }
+
+    #[tokio::test]
+    async fn tree_page_selects_people_and_switches_generations() {
+        let env = setup("treepage");
+        send(&env, upload(&env.tim, CARD)).await;
+        let me = me_id(&env);
+        let avery = person_id(&env, TIM, "Avery Example");
+        send(&env, form(&format!("/people/{avery}/relationships"), &env.tim, &format!("relation=child&other={me}"))).await;
+        // Default: you are selected; the panel lists your child.
+        let body = text(send(&env, page("/", Some(&env.tim))).await).await;
+        assert!(body.contains(r#"aria-label="Selected person""#) && body.contains("<h2>Tim</h2>"));
+        assert!(body.contains("Children") && body.contains(&format!(r#"href="/?p={avery}&amp;g=3""#)));
+        // Select Avery: shows her dates and her parent.
+        let body = text(send(&env, page(&format!("/?p={avery}&g=2"), Some(&env.tim))).await).await;
+        assert!(body.contains("<h2>Avery Example</h2>") && body.contains("Born 2019") && body.contains("Parents"));
+        assert!(body.contains(r#"class="on" aria-current="true">2 generations"#));
+        // Someone else's id falls back to you.
+        let body = text(send(&env, page("/?p=999999&g=9", Some(&env.tim))).await).await;
+        assert!(body.contains("<h2>Tim</h2>") && body.contains(r#"class="on" aria-current="true">4 generations"#));
+    }
+
+    #[tokio::test]
+    async fn people_search_filters_by_name() {
+        let env = setup("search");
+        send(&env, upload(&env.tim, CARD)).await;
+        send(&env, form("/people/new", &env.tim, "name=Robin+Sample")).await;
+        let body = text(send(&env, page("/people?q=robin", Some(&env.tim))).await).await;
+        assert!(body.contains("Robin Sample") && !body.contains("Avery Example"));
+        assert!(body.contains("Show everyone"));
+        let body = text(send(&env, page("/people?q=%3Cb%3E", Some(&env.tim))).await).await;
+        assert!(body.contains("No one matches") && body.contains("&lt;b&gt;"));
     }
 }

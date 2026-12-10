@@ -33,6 +33,9 @@ pub const KINDS: &[Kind] = &[
     Kind { id: "name.nickname", label: "Nickname", category: Category::Names },
     Kind { id: "related", label: "Related name", category: Category::Relationships },
     Kind { id: "birthday", label: "Birthday", category: Category::ContactDetails },
+    Kind { id: "birthplace", label: "Place of birth", category: Category::ContactDetails },
+    Kind { id: "death", label: "Date of death", category: Category::ContactDetails },
+    Kind { id: "deathplace", label: "Place of death", category: Category::ContactDetails },
     Kind { id: "phone", label: "Phone", category: Category::ContactDetails },
     Kind { id: "email", label: "Email", category: Category::ContactDetails },
     Kind { id: "address", label: "Address", category: Category::ContactDetails },
@@ -40,6 +43,8 @@ pub const KINDS: &[Kind] = &[
     Kind { id: "title", label: "Job title", category: Category::ContactDetails },
     Kind { id: "url", label: "Website", category: Category::ContactDetails },
     Kind { id: "note", label: "Note", category: Category::ContactDetails },
+    // A field the user names themselves; its label is the field's name.
+    Kind { id: "custom", label: "Other", category: Category::ContactDetails },
 ];
 
 pub fn kind(id: &str) -> Option<&'static Kind> {
@@ -215,7 +220,8 @@ pub fn add_field(
     value: &str,
 ) -> rusqlite::Result<Option<i64>> {
     let value = value.trim();
-    if kind(kind_id).is_none() || value.is_empty() || value.len() > 4000 || label.len() > 100 {
+    let custom_unnamed = kind_id == "custom" && label.trim().is_empty();
+    if kind(kind_id).is_none() || custom_unnamed || value.is_empty() || value.len() > 4000 || label.len() > 100 {
         return Ok(None);
     }
     let n = c.execute(
@@ -729,13 +735,18 @@ BDAY:2019-04-01\r\nTEL;type=CELL:+1 555 010 0001\r\nEMAIL;type=HOME:avery@exampl
         let imported = p.fields[0].id;
         let added = add_field(&c, TIM, p.id, "note", "", " Loves trains ").unwrap().unwrap();
         assert_eq!(add_field(&c, TIM, p.id, "shoe-size", "", "9").unwrap(), None, "unknown kind");
+        assert_eq!(add_field(&c, TIM, p.id, "custom", " ", "9").unwrap(), None, "Other needs a name");
+        assert!(add_field(&c, TIM, p.id, "custom", "Shoe size", "9").unwrap().is_some());
+        assert!(add_field(&c, TIM, p.id, "death", "", "2016-03-04").unwrap().is_some());
         assert_eq!(add_field(&c, TIM, p.id, "note", "", "  ").unwrap(), None, "empty value");
         assert_eq!(add_field(&c, OTHER, p.id, "note", "", "x").unwrap(), None, "not their person");
         import_cards(&mut c, TIM, &vcard::parse(CARD)).unwrap();
         let p = get_person(&c, TIM, p.id).unwrap().unwrap();
         let f = p.fields.iter().find(|f| f.id == added).expect("kept on re-import");
         assert_eq!((f.value.as_str(), f.manual), ("Loves trains", true));
-        assert_eq!(p.fields.last().unwrap().id, added, "typed-in details come after imported ones");
+        let first_typed = p.fields.iter().position(|f| f.manual).unwrap();
+        assert!(p.fields[first_typed..].iter().all(|f| f.manual), "typed-in details come after imported ones");
+        assert_eq!(p.fields[first_typed].id, added);
         assert_eq!(delete_field(&c, OTHER, added).unwrap(), None);
         assert_eq!(delete_field(&c, TIM, imported).unwrap(), None, "imported details come from the card");
         assert_eq!(delete_field(&c, TIM, added).unwrap(), Some(p.id));
