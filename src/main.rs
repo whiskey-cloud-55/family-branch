@@ -5,6 +5,7 @@ mod keystore;
 mod pages;
 mod people;
 mod people_web;
+mod store;
 mod tree;
 mod vcard;
 
@@ -32,6 +33,8 @@ pub struct AppState {
     /// Dev/advanced override only; normally each user's key comes from the key store.
     pub immich_api_key: String,
     pub keys: keystore::KeyStore,
+    /// Each account's family tree, as markdown files.
+    pub people: Arc<store::Store>,
     /// Add `Secure` to the session cookie (set when served over HTTPS).
     pub cookie_secure: bool,
 }
@@ -47,12 +50,12 @@ pub fn router(state: AppState) -> Router {
         .route("/people/{id}/immich", post(people_web::link_face))
         .route("/people/{id}/immich/unlink", post(people_web::unlink_face))
         .route("/people/{id}/relationships", post(people_web::add_relationship))
-        .route("/relationships/{id}/delete", post(people_web::delete_relationship))
+        .route("/people/{id}/relationships/delete", post(people_web::delete_relationship))
         .route("/immich/people/{id}/thumbnail", get(people_web::face_thumbnail))
         // Whole address-book exports carry photos, so allow large uploads here only.
         .route("/import", post(people_web::import).layer(DefaultBodyLimit::max(64 * 1024 * 1024)))
-        .route("/people/fields/{id}/private", post(people_web::toggle_field))
-        .route("/people/fields/{id}/delete", post(people_web::delete_field))
+        .route("/people/{id}/fields/{field}/private", post(people_web::toggle_field))
+        .route("/people/{id}/fields/{field}/delete", post(people_web::delete_field))
         .route("/people/new", post(people_web::add_person))
         .route("/people/{id}/fields", post(people_web::add_field))
         .route("/privacy/{kind}", post(people_web::toggle_kind))
@@ -156,6 +159,23 @@ async fn main() {
         parent.join("keys").to_string_lossy().into_owned()
     });
     let keys = keystore::KeyStore::new(&keys_dir).expect("failed to open key store");
+    let trees_dir = env::var("TREES_DIR").unwrap_or_else(|_| {
+        let parent = Path::new(&db_path).parent().unwrap_or(Path::new(""));
+        parent.join("trees").to_string_lossy().into_owned()
+    });
+    let people = store::Store::new(&trees_dir).expect("failed to open trees folder");
+    // One-time move of people from the old SQLite tables into markdown files.
+    let moved = people::move_from_sqlite(&conn, &people).expect("moving people into markdown failed");
+    if moved > 0 {
+        info!("moved {moved} people from the database into {trees_dir}");
+    }
+    let renamed = people::upgrade_ids_to_guids(&people).expect("renaming people to GUIDs failed");
+    if renamed > 0 {
+        info!("gave {renamed} people GUID ids (no names in folder names)");
+    }
+    if db::retire_people_tables(&conn, &db_path).expect("retiring old people tables failed") {
+        info!("old people tables removed; previous database kept as {db_path}.before-markdown");
+    }
 
     let state = AppState {
         db: Arc::new(Mutex::new(conn)),
@@ -166,11 +186,12 @@ async fn main() {
         immich_url: env::var("IMMICH_URL").unwrap_or_default().trim_end_matches('/').to_string(),
         immich_api_key: env::var("IMMICH_API_KEY").unwrap_or_default(),
         keys,
+        people: Arc::new(people),
         cookie_secure: matches!(env::var("COOKIE_SECURE").as_deref(), Ok("1" | "true")),
     };
 
     let listener = TcpListener::bind(&bind).await.expect("bind");
-    info!("listening on {bind}, db at {db_path}, keys in {keys_dir}");
+    info!("listening on {bind}, db at {db_path}, keys in {keys_dir}, trees in {trees_dir}");
     axum::serve(listener, router(state))
         .with_graceful_shutdown(shutdown_signal())
         .await
@@ -193,6 +214,7 @@ mod tests {
                 std::env::temp_dir().join(format!("fb-main-{}", std::process::id())),
             )
             .unwrap(),
+            people: Arc::new(store::Store::new(std::env::temp_dir().join(format!("fb-main-trees-{}", std::process::id()))).unwrap()),
             cookie_secure: false,
         }
     }

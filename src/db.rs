@@ -150,6 +150,32 @@ fn migrate(c: &Connection) -> rusqlite::Result<()> {
     Ok(())
 }
 
+/// Step 4 (2026-12-10): people live in markdown files now (`store`). Once
+/// `people::move_from_sqlite` has copied them out, drop the old tables. A copy of
+/// the database as it was is kept beside it as `<db>.before-markdown`.
+pub fn retire_people_tables(c: &Connection, db_path: &str) -> rusqlite::Result<bool> {
+    let version: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if version != 3 {
+        return Ok(false);
+    }
+    let backup = format!("{db_path}.before-markdown");
+    if db_path != ":memory:" && !Path::new(&backup).exists() && table_rows(c, "person")? > 0 {
+        c.execute("VACUUM INTO ?1", [&backup])?;
+    }
+    c.execute_batch(
+        "BEGIN;
+         DROP TABLE IF EXISTS journal_person;
+         DROP TABLE IF EXISTS journal_entry;
+         DROP TABLE IF EXISTS relationship;
+         DROP TABLE IF EXISTS person_field;
+         DROP TABLE IF EXISTS private_kind;
+         DROP TABLE IF EXISTS person;
+         PRAGMA user_version = 4;
+         COMMIT;",
+    )?;
+    Ok(true)
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Account {
     pub immich_user_id: String,

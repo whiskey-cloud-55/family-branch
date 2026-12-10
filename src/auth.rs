@@ -369,6 +369,7 @@ mod tests {
             immich_url: format!("http://{addr}"),
             immich_api_key: String::new(),
             keys: KeyStore::new(keys_dir.clone()).unwrap(),
+            people: Arc::new(crate::store::Store::new(keys_dir.join("trees")).unwrap()),
             cookie_secure: false,
         };
         Env { app: router(state), fake, keys_dir }

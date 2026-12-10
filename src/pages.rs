@@ -162,8 +162,9 @@ fn initials(name: &str) -> String {
 }
 
 /// Green, orange or blue initials, steady per person.
-fn tint(id: i64) -> &'static str {
-    ["t0", "t1", "t2"][id.rem_euclid(3) as usize]
+fn tint(id: &str) -> &'static str {
+    let n: u32 = id.bytes().map(u32::from).sum();
+    ["t0", "t1", "t2"][(n % 3) as usize]
 }
 
 /// A round face: the linked Immich thumbnail, or initials.
@@ -178,7 +179,7 @@ fn face(person: &PersonView, class: &str) -> String {
             r#"<span class="{class} {tint}" aria-hidden="true">{}</span>"#,
             esc(&initials(&person.display_name)),
             class = class,
-            tint = tint(person.id),
+            tint = tint(&person.id),
         ),
     }
 }
@@ -211,7 +212,7 @@ fn birthday_soon(p: &PersonView, today: (i64, u32, u32)) -> Option<String> {
 fn tree_card(p: &PersonView, relation: &str, href: &str, selected: bool, style: &str) -> String {
     let av = match &p.immich_person_id {
         Some(iid) => format!(r#"<img class="av" src="/immich/people/{}/thumbnail" alt="" loading="lazy">"#, esc(iid)),
-        None => format!(r#"<span class="av {}">{}</span>"#, tint(p.id), esc(&initials(&p.display_name))),
+        None => format!(r#"<span class="av {}">{}</span>"#, tint(&p.id), esc(&initials(&p.display_name))),
     };
     let sub = lifespan(p).unwrap_or_else(|| relation.to_string());
     format!(
@@ -224,19 +225,19 @@ fn tree_card(p: &PersonView, relation: &str, href: &str, selected: bool, style: 
     )
 }
 
-fn name_chips(ids: &[i64], by_id: &HashMap<i64, &PersonView>, gens: usize) -> String {
+fn name_chips(ids: &[String], by_id: &HashMap<String, &PersonView>, gens: usize) -> String {
     ids.iter()
         .filter_map(|id| by_id.get(id))
-        .map(|p| format!(r#"<a class="chip" href="/?p={}&amp;g={gens}">{}</a>"#, p.id, esc(&p.display_name)))
+        .map(|p| format!(r#"<a class="chip" href="/?p={}&amp;g={gens}">{}</a>"#, esc(&p.id), esc(&p.display_name)))
         .collect()
 }
 
 pub struct TreeView<'a> {
     pub tree: &'a tree::Tree,
     pub layout: &'a tree::Layout,
-    pub by_id: &'a HashMap<i64, &'a PersonView>,
+    pub by_id: &'a HashMap<String, &'a PersonView>,
     pub rels: &'a [RelationshipRow],
-    pub selected: i64,
+    pub selected: String,
     /// Generations asked for (2, 3 or 4).
     pub gens: usize,
 }
@@ -244,12 +245,12 @@ pub struct TreeView<'a> {
 /// The home page: the family tree with a panel for the selected person.
 pub fn tree_page(menu: &AccountMenu, v: &TreeView) -> String {
     let today = tree::today();
-    let relation_of: HashMap<i64, &str> = v
+    let relation_of: HashMap<&str, &str> = v
         .tree
         .rows
         .iter()
         .flat_map(|(_, r)| r)
-        .map(|n| (n.person_id, n.relation.as_str()))
+        .map(|n| (n.person_id.as_str(), n.relation.as_str()))
         .collect();
     let mut canvas = String::new();
     for l in &v.layout.lines {
@@ -262,7 +263,7 @@ pub fn tree_page(menu: &AccountMenu, v: &TreeView) -> String {
         let Some(p) = v.by_id.get(&c.person_id) else { continue };
         let href = format!("/?p={}&g={}", p.id, v.gens);
         let style = format!("left:{}px;top:{}px", c.x, c.y);
-        canvas.push_str(&tree_card(p, relation_of.get(&p.id).copied().unwrap_or(""), &href, p.id == v.selected, &style));
+        canvas.push_str(&tree_card(p, relation_of.get(p.id.as_str()).copied().unwrap_or(""), &href, p.id == v.selected, &style));
         if let Some(b) = birthday_soon(p, today) {
             canvas.push_str(&format!(
                 r#"<span class="bday" style="left:{}px;top:{}px" title="Birthday soon">{}</span>"#,
@@ -277,7 +278,7 @@ pub fn tree_page(menu: &AccountMenu, v: &TreeView) -> String {
         .map(|n| {
             format!(
                 r#"<a href="/?p={p}&amp;g={n}"{on}>{n} generations</a>"#,
-                p = v.selected,
+                p = esc(&v.selected),
                 on = if *n == v.gens { r#" class="on" aria-current="true""# } else { "" },
             )
         })
@@ -297,7 +298,7 @@ pub fn tree_page(menu: &AccountMenu, v: &TreeView) -> String {
             let mut children = Vec::new();
             let mut siblings = Vec::new();
             for r in v.rels {
-                if let Some((other, how)) = r.from_side(p.id) {
+                if let Some((other, how)) = r.from_side(&p.id) {
                     // `how` is how p relates to other.
                     match how {
                         people::Relation::ChildOf => parents.push(other),
@@ -307,7 +308,7 @@ pub fn tree_page(menu: &AccountMenu, v: &TreeView) -> String {
                     }
                 }
             }
-            let group = |title: &str, ids: &[i64], first: bool| {
+            let group = |title: &str, ids: &[String], first: bool| {
                 if ids.is_empty() {
                     String::new()
                 } else {
@@ -335,7 +336,7 @@ pub fn tree_page(menu: &AccountMenu, v: &TreeView) -> String {
             if body.is_empty() {
                 body = r#"<p class="muted first" style="margin:0;padding-top:12px;border-top:1px solid #EDF1ED">No relatives added yet.</p>"#.into();
             }
-            let sub = lifespan(p).unwrap_or_else(|| relation_of.get(&p.id).copied().unwrap_or("").to_string());
+            let sub = lifespan(p).unwrap_or_else(|| relation_of.get(p.id.as_str()).copied().unwrap_or("").to_string());
             let linked = if p.immich_person_id.is_some() {
                 r#"<span class="chip blue" style="align-self:flex-start;margin:0">Linked to Immich</span>"#
             } else {
@@ -347,7 +348,7 @@ pub fn tree_page(menu: &AccountMenu, v: &TreeView) -> String {
                 face = face(p, "face"),
                 name = esc(&p.display_name),
                 sub = esc(&sub),
-                id = p.id,
+                id = esc(&p.id),
             )
         }
     };
@@ -445,12 +446,12 @@ pub fn people(
     }
     for p in &list {
         people_html.push_str(&format!(
-            r#"<section class="box" id="p{id}"><h3 style="margin-top:0"><a href="/people/{id}">{name}</a>{you}</h3><table>{rows}</table><details class="add"><summary>Add a detail</summary>{add}</details></section>"#,
-            id = p.id,
-            add = add_field_form(p.id, "people"),
+            r#"<section class="box" id="p-{id}"><h3 style="margin-top:0"><a href="/people/{id}">{name}</a>{you}</h3><table>{rows}</table><details class="add"><summary>Add a detail</summary>{add}</details></section>"#,
+            id = esc(&p.id),
+            add = add_field_form(&p.id, "people"),
             name = esc(&p.display_name),
             you = if p.is_self { r#" <span class="muted">(you)</span>"# } else { "" },
-            rows = field_rows(p, None),
+            rows = field_rows(p, false),
         ));
     }
     format!(
@@ -486,11 +487,12 @@ pub fn people(
     )
 }
 
-/// Field rows with privacy buttons. `back`: person page to return to after a toggle.
-fn field_rows(p: &PersonView, back: Option<i64>) -> String {
-    let back_input = back
-        .map(|b| format!(r#"<input type="hidden" name="back" value="{b}">"#))
-        .unwrap_or_default();
+/// Field rows with privacy buttons. `on_person`: shown on the person's own page
+/// (buttons return there), else on the People page.
+fn field_rows(p: &PersonView, on_person: bool) -> String {
+    let from = if on_person { "person" } else { "people" };
+    let back_input = format!(r#"<input type="hidden" name="from" value="{from}">"#);
+    let pid = esc(&p.id);
     let mut rows = String::new();
     for f in &p.fields {
             let status = match (f.private_everywhere, f.private_here) {
@@ -502,7 +504,7 @@ fn field_rows(p: &PersonView, back: Option<i64>) -> String {
             String::new()
         } else {
             toggle_form(
-                &format!("/people/fields/{}/private", f.id),
+                &format!("/people/{}/fields/{}/private", p.id, f.id),
                 !f.private_here,
                 if f.private_here { "Make shareable" } else { "Make private" },
             )
@@ -510,15 +512,14 @@ fn field_rows(p: &PersonView, back: Option<i64>) -> String {
         };
         let button = if f.manual {
             format!(
-                r#"{button} <form class="inline" method="post" action="/people/fields/{id}/delete"><input type="hidden" name="from" value="{from}"><button type="submit">Remove</button></form>"#,
+                r#"{button} <form class="inline" method="post" action="/people/{pid}/fields/{id}/delete">{back_input}<button type="submit">Remove</button></form>"#,
                 id = f.id,
-                from = if back.is_some() { "person" } else { "people" },
             )
         } else {
             button
         };
         rows.push_str(&format!(
-            r#"<tr id="f{id}"><td>{kind}</td><td>{value}</td><td>{status}</td><td>{button}</td></tr>"#,
+            r#"<tr id="f-{pid}-{id}"><td>{kind}</td><td>{value}</td><td>{status}</td><td>{button}</td></tr>"#,
             id = f.id,
             kind = kind_label(&f.kind, &f.label),
             value = esc(&f.value).replace('\n', "<br>"),
@@ -531,7 +532,7 @@ fn field_rows(p: &PersonView, back: Option<i64>) -> String {
 }
 
 /// Type in a detail. `from`: "person" or "people", the page to return to.
-fn add_field_form(person_id: i64, from: &str) -> String {
+fn add_field_form(person_id: &str, from: &str) -> String {
     let options: String = people::KINDS
         .iter()
         .map(|k| format!(r#"<option value="{}">{}</option>"#, k.id, esc(k.label)))
@@ -556,7 +557,7 @@ pub fn person(
     menu: &AccountMenu,
     p: &PersonView,
     everyone: &[PersonView],
-    names: &HashMap<i64, &str>,
+    names: &HashMap<String, &str>,
     rels: &[RelationshipRow],
     faces: &Result<Vec<ImmichPerson>, String>,
     notice: Option<&str>,
@@ -617,14 +618,14 @@ pub fn person(
     // --- Relationships ---
     let mut rel_rows = String::new();
     for r in rels {
-        if let Some((other, how)) = r.from_side(p.id) {
+        if let Some((other, how)) = r.from_side(&p.id) {
             let other_name = names.get(&other).copied().unwrap_or("someone");
             rel_rows.push_str(&format!(
-                r#"<tr><td>{name} is the <strong>{how}</strong> of <a href="/people/{other}">{oname}</a></td><td><form class="inline" method="post" action="/relationships/{rid}/delete"><input type="hidden" name="back" value="{pid}"><button type="submit">Remove</button></form></td></tr>"#,
+                r#"<tr><td>{name} is the <strong>{how}</strong> of <a href="/people/{other}">{oname}</a></td><td><form class="inline" method="post" action="/people/{pid}/relationships/delete"><input type="hidden" name="relation" value="{how}"><input type="hidden" name="other" value="{other}"><button type="submit">Remove</button></form></td></tr>"#,
                 how = how.phrase(),
+                other = esc(&other),
                 oname = esc(other_name),
-                rid = r.id,
-                pid = p.id,
+                pid = esc(&p.id),
             ));
         }
     }
@@ -665,8 +666,8 @@ of <select name="other" aria-label="person">{options}</select>
         top = top(Some(menu), "people"),
         face = face(p, "face"),
         you = if p.is_self { r#" <span class="muted">(you)</span>"# } else { "" },
-        fields = field_rows(p, Some(p.id)),
-        add = add_field_form(p.id, "person"),
+        fields = field_rows(p, true),
+        add = add_field_form(&p.id, "person"),
         foot = FOOT,
     )
 }

@@ -16,8 +16,9 @@ use tracing::{info, warn};
 pub struct Toggle {
     /// "1" = private, anything else = not private.
     pub private: String,
-    /// Person page to return to, if the toggle came from one.
-    pub back: Option<i64>,
+    /// "person" to return to the person page; otherwise the People page.
+    #[serde(default)]
+    pub from: String,
 }
 
 #[derive(Deserialize)]
@@ -28,20 +29,14 @@ pub struct LinkForm {
 #[derive(Deserialize)]
 pub struct RelForm {
     pub relation: String,
-    pub other: i64,
-}
-
-#[derive(Deserialize)]
-pub struct Back {
-    pub back: i64,
+    pub other: String,
 }
 
 /// The account menu in the top bar: the user's own face if they've linked it.
 pub fn account_menu<'a>(s: &AppState, a: &'a db::Account) -> pages::AccountMenu<'a> {
     let face = {
-        let c = auth::conn(s);
-        people::ensure_self(&c, &a.immich_user_id, &a.name)
-            .and_then(|me| people::get_person(&c, &a.immich_user_id, me))
+        people::ensure_self(&s.people, &a.immich_user_id, &a.name)
+            .and_then(|me| people::get_person(&s.people, &a.immich_user_id, &me))
             .ok()
             .flatten()
             .and_then(|p| p.immich_person_id)
@@ -62,13 +57,11 @@ fn render(s: &AppState, a: &db::Account, notice: Option<&str>, status: StatusCod
 }
 
 fn render_q(s: &AppState, a: &db::Account, notice: Option<&str>, status: StatusCode, q: &str) -> Response {
-    let c = auth::conn(s);
     match (
-        people::list_people(&c, &a.immich_user_id),
-        people::private_kinds(&c, &a.immich_user_id),
+        people::list_people(&s.people, &a.immich_user_id),
+        people::private_kinds(&s.people, &a.immich_user_id),
     ) {
         (Ok(list), Ok(kinds)) => {
-            drop(c);
             (status, Html(pages::people(&account_menu(s, a), &list, &kinds, notice, q))).into_response()
         }
         (Err(e), _) | (_, Err(e)) => {
@@ -87,7 +80,7 @@ pub struct Search {
 #[derive(Deserialize, Default)]
 pub struct TreeQuery {
     /// Selected person.
-    pub p: Option<i64>,
+    pub p: Option<String>,
     /// Generations to show: 2, 3 or 4.
     pub g: Option<usize>,
 }
@@ -148,10 +141,7 @@ pub async fn import(State(s): State<AppState>, headers: HeaderMap, mut mp: Multi
             StatusCode::BAD_REQUEST,
         );
     }
-    let result = {
-        let mut c = auth::conn(&s);
-        people::import_cards(&mut c, &a.immich_user_id, &cards)
-    };
+    let result = people::import_cards(&s.people, &a.immich_user_id, &cards);
     match result {
         Ok(sum) => {
             info!(
@@ -170,19 +160,17 @@ pub async fn import(State(s): State<AppState>, headers: HeaderMap, mut mp: Multi
 pub async fn toggle_field(
     State(s): State<AppState>,
     headers: HeaderMap,
-    Path(field_id): Path<i64>,
+    Path((pid, field_id)): Path<(String, usize)>,
     Form(t): Form<Toggle>,
 ) -> Response {
     let a = match signed_in(&s, &headers) {
         Ok(a) => a,
         Err(r) => return r,
     };
-    let changed = people::set_field_private(&auth::conn(&s), &a.immich_user_id, field_id, t.private == "1");
+    let changed = people::set_field_private(&s.people, &a.immich_user_id, &pid, field_id, t.private == "1");
     match changed {
-        Ok(true) => match t.back {
-            Some(p) => Redirect::to(&format!("/people/{p}#f{field_id}")).into_response(),
-            None => Redirect::to(&format!("/people#f{field_id}")).into_response(),
-        },
+        Ok(true) if t.from == "person" => Redirect::to(&format!("/people/{pid}#f-{pid}-{field_id}")).into_response(),
+        Ok(true) => Redirect::to(&format!("/people#f-{pid}-{field_id}")).into_response(),
         Ok(false) => StatusCode::NOT_FOUND.into_response(),
         Err(e) => {
             warn!("toggling field {field_id} failed: {e}");
@@ -201,7 +189,7 @@ pub async fn toggle_kind(
         Ok(a) => a,
         Err(r) => return r,
     };
-    let changed = people::set_kind_private(&auth::conn(&s), &a.immich_user_id, &kind, t.private == "1");
+    let changed = people::set_kind_private(&s.people, &a.immich_user_id, &kind, t.private == "1");
     match changed {
         Ok(true) => Redirect::to("/people#private-for-everyone").into_response(),
         Ok(false) => StatusCode::NOT_FOUND.into_response(),
@@ -233,7 +221,7 @@ pub async fn add_person(State(s): State<AppState>, headers: HeaderMap, Form(f): 
         Ok(a) => a,
         Err(r) => return r,
     };
-    let result = people::add_person(&auth::conn(&s), &a.immich_user_id, &f.name);
+    let result = people::add_person(&s.people, &a.immich_user_id, &f.name);
     match result {
         Ok(Some(id)) => Redirect::to(&format!("/people/{id}")).into_response(),
         Ok(None) => render(&s, &a, Some("Enter a name (up to 200 characters)."), StatusCode::BAD_REQUEST),
@@ -247,21 +235,21 @@ pub async fn add_person(State(s): State<AppState>, headers: HeaderMap, Form(f): 
 pub async fn add_field(
     State(s): State<AppState>,
     headers: HeaderMap,
-    Path(id): Path<i64>,
+    Path(id): Path<String>,
     Form(f): Form<NewField>,
 ) -> Response {
     let a = match signed_in(&s, &headers) {
         Ok(a) => a,
         Err(r) => return r,
     };
-    let result = people::add_field(&auth::conn(&s), &a.immich_user_id, id, &f.kind, &f.label, &f.value);
+    let result = people::add_field(&s.people, &a.immich_user_id, &id, &f.kind, &f.label, &f.value);
     match result {
-        Ok(Some(fid)) if f.from == "person" => Redirect::to(&format!("/people/{id}#f{fid}")).into_response(),
-        Ok(Some(fid)) => Redirect::to(&format!("/people#f{fid}")).into_response(),
+        Ok(Some(fid)) if f.from == "person" => Redirect::to(&format!("/people/{id}#f-{id}-{fid}")).into_response(),
+        Ok(Some(fid)) => Redirect::to(&format!("/people#f-{id}-{fid}")).into_response(),
         Ok(None) => {
             let msg = "Pick a kind of detail and enter a value.";
             if f.from == "person" {
-                render_person(&s, &a, id, Some(msg), StatusCode::BAD_REQUEST).await
+                render_person(&s, &a, &id, Some(msg), StatusCode::BAD_REQUEST).await
             } else {
                 render(&s, &a, Some(msg), StatusCode::BAD_REQUEST)
             }
@@ -276,18 +264,18 @@ pub async fn add_field(
 pub async fn delete_field(
     State(s): State<AppState>,
     headers: HeaderMap,
-    Path(fid): Path<i64>,
+    Path((pid, fid)): Path<(String, usize)>,
     Form(t): Form<FromPage>,
 ) -> Response {
     let a = match signed_in(&s, &headers) {
         Ok(a) => a,
         Err(r) => return r,
     };
-    let result = people::delete_field(&auth::conn(&s), &a.immich_user_id, fid);
+    let result = people::delete_field(&s.people, &a.immich_user_id, &pid, fid);
     match result {
-        Ok(Some(pid)) if t.from == "person" => Redirect::to(&format!("/people/{pid}#details")).into_response(),
-        Ok(Some(pid)) => Redirect::to(&format!("/people#p{pid}")).into_response(),
-        Ok(None) => StatusCode::NOT_FOUND.into_response(),
+        Ok(true) if t.from == "person" => Redirect::to(&format!("/people/{pid}#details")).into_response(),
+        Ok(true) => Redirect::to(&format!("/people#p-{pid}")).into_response(),
+        Ok(false) => StatusCode::NOT_FOUND.into_response(),
         Err(e) => {
             warn!("deleting detail {fid} failed: {e}");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
@@ -315,12 +303,9 @@ pub async fn home(State(s): State<AppState>, headers: HeaderMap, Query(q): Query
         Ok(a) => a,
         Err(r) => return r,
     };
-    let loaded = {
-        let c = auth::conn(&s);
-        people::ensure_self(&c, &a.immich_user_id, &a.name).and_then(|me| {
-            Ok((me, people::list_people(&c, &a.immich_user_id)?, people::relationships(&c, &a.immich_user_id)?))
-        })
-    };
+    let loaded = people::ensure_self(&s.people, &a.immich_user_id, &a.name).and_then(|me| {
+        Ok((me, people::list_people(&s.people, &a.immich_user_id)?, people::relationships(&s.people, &a.immich_user_id)?))
+    });
     let (me, list, rels) = match loaded {
         Ok(x) => x,
         Err(e) => {
@@ -328,9 +313,9 @@ pub async fn home(State(s): State<AppState>, headers: HeaderMap, Query(q): Query
             return (StatusCode::INTERNAL_SERVER_ERROR, "Couldn't load your tree.").into_response();
         }
     };
-    let ids: Vec<i64> = list.iter().map(|p| p.id).collect();
-    let t = tree::build(me, &ids, &rels);
-    let by_id: HashMap<i64, &people::PersonView> = list.iter().map(|p| (p.id, p)).collect();
+    let ids: Vec<String> = list.iter().map(|p| p.id.clone()).collect();
+    let t = tree::build(&me, &ids, &rels);
+    let by_id: HashMap<String, &people::PersonView> = list.iter().map(|p| (p.id.clone(), p)).collect();
     let gens = q.g.unwrap_or(3).clamp(2, 4);
     let layout = tree::layout(&t, &rels, &tree::pick_generations(&t, gens));
     let selected = q.p.filter(|p| by_id.contains_key(p)).unwrap_or(me);
@@ -341,20 +326,15 @@ pub async fn home(State(s): State<AppState>, headers: HeaderMap, Query(q): Query
 async fn render_person(
     s: &AppState,
     a: &db::Account,
-    id: i64,
+    id: &str,
     notice: Option<&str>,
     status: StatusCode,
 ) -> Response {
-    let loaded = {
-        let c = auth::conn(s);
-        people::ensure_self(&c, &a.immich_user_id, &a.name).and_then(|_| {
-            Ok((
-                people::get_person(&c, &a.immich_user_id, id)?,
-                people::list_people(&c, &a.immich_user_id)?,
-                people::relationships(&c, &a.immich_user_id)?,
-            ))
-        })
-    };
+    let st = &s.people;
+    let owner = &a.immich_user_id;
+    let loaded = people::ensure_self(st, owner, &a.name).and_then(|_| {
+        Ok((people::get_person(st, owner, id)?, people::list_people(st, owner)?, people::relationships(st, owner)?))
+    });
     let (person, everyone, rels) = match loaded {
         Ok((Some(p), e, r)) => (p, e, r),
         Ok((None, _, _)) => return (StatusCode::NOT_FOUND, "No such person.").into_response(),
@@ -372,13 +352,13 @@ async fn render_person(
             }),
         _ => Err("Not connected to Immich.".to_string()),
     };
-    let names: HashMap<i64, &str> = everyone.iter().map(|p| (p.id, p.display_name.as_str())).collect();
+    let names: HashMap<String, &str> = everyone.iter().map(|p| (p.id.clone(), p.display_name.as_str())).collect();
     (status, Html(pages::person(&account_menu(s, a), &person, &everyone, &names, &rels, &faces, notice))).into_response()
 }
 
-pub async fn person(State(s): State<AppState>, headers: HeaderMap, Path(id): Path<i64>) -> Response {
+pub async fn person(State(s): State<AppState>, headers: HeaderMap, Path(id): Path<String>) -> Response {
     match signed_in(&s, &headers) {
-        Ok(a) => render_person(&s, &a, id, None, StatusCode::OK).await,
+        Ok(a) => render_person(&s, &a, &id, None, StatusCode::OK).await,
         Err(r) => r,
     }
 }
@@ -386,7 +366,7 @@ pub async fn person(State(s): State<AppState>, headers: HeaderMap, Path(id): Pat
 pub async fn link_face(
     State(s): State<AppState>,
     headers: HeaderMap,
-    Path(id): Path<i64>,
+    Path(id): Path<String>,
     Form(f): Form<LinkForm>,
 ) -> Response {
     let a = match signed_in(&s, &headers) {
@@ -395,7 +375,7 @@ pub async fn link_face(
     };
     let iid = f.immich_person_id.trim().to_string();
     if !immich::valid_id(&iid) {
-        return render_person(&s, &a, id, Some("That isn't an Immich person id."), StatusCode::BAD_REQUEST).await;
+        return render_person(&s, &a, &id, Some("That isn't an Immich person id."), StatusCode::BAD_REQUEST).await;
     }
     // Only faces from the user's own library.
     let known = match user_key(&s, &a) {
@@ -406,15 +386,15 @@ pub async fn link_face(
         None => false,
     };
     if !known {
-        return render_person(&s, &a, id, Some("That face isn't in your Immich library."), StatusCode::BAD_REQUEST).await;
+        return render_person(&s, &a, &id, Some("That face isn't in your Immich library."), StatusCode::BAD_REQUEST).await;
     }
-    let result = people::set_immich_person(&auth::conn(&s), &a.immich_user_id, id, Some(&iid));
+    let result = people::set_immich_person(&s.people, &a.immich_user_id, &id, Some(&iid));
     match result {
         Ok(people::LinkResult::Linked) => Redirect::to(&format!("/people/{id}")).into_response(),
         Ok(people::LinkResult::NotFound) => (StatusCode::NOT_FOUND, "No such person.").into_response(),
         Ok(people::LinkResult::AlreadyLinked(name)) => {
             let msg = format!("That face is already linked to {name}. Unlink it there first.");
-            render_person(&s, &a, id, Some(&msg), StatusCode::CONFLICT).await
+            render_person(&s, &a, &id, Some(&msg), StatusCode::CONFLICT).await
         }
         Err(e) => {
             warn!("linking person {id} failed: {e}");
@@ -423,12 +403,12 @@ pub async fn link_face(
     }
 }
 
-pub async fn unlink_face(State(s): State<AppState>, headers: HeaderMap, Path(id): Path<i64>) -> Response {
+pub async fn unlink_face(State(s): State<AppState>, headers: HeaderMap, Path(id): Path<String>) -> Response {
     let a = match signed_in(&s, &headers) {
         Ok(a) => a,
         Err(r) => return r,
     };
-    let result = people::set_immich_person(&auth::conn(&s), &a.immich_user_id, id, None);
+    let result = people::set_immich_person(&s.people, &a.immich_user_id, &id, None);
     match result {
         Ok(people::LinkResult::Linked) => Redirect::to(&format!("/people/{id}")).into_response(),
         Ok(_) => (StatusCode::NOT_FOUND, "No such person.").into_response(),
@@ -442,7 +422,7 @@ pub async fn unlink_face(State(s): State<AppState>, headers: HeaderMap, Path(id)
 pub async fn add_relationship(
     State(s): State<AppState>,
     headers: HeaderMap,
-    Path(id): Path<i64>,
+    Path(id): Path<String>,
     Form(f): Form<RelForm>,
 ) -> Response {
     let a = match signed_in(&s, &headers) {
@@ -450,9 +430,9 @@ pub async fn add_relationship(
         Err(r) => return r,
     };
     let Some(relation) = people::Relation::parse(&f.relation) else {
-        return render_person(&s, &a, id, Some("Pick parent, child, partner or sibling."), StatusCode::BAD_REQUEST).await;
+        return render_person(&s, &a, &id, Some("Pick parent, child, partner or sibling."), StatusCode::BAD_REQUEST).await;
     };
-    let result = people::add_relationship(&auth::conn(&s), &a.immich_user_id, id, relation, f.other);
+    let result = people::add_relationship(&s.people, &a.immich_user_id, &id, relation, &f.other);
     match result {
         Ok(people::RelResult::Added) | Ok(people::RelResult::AlreadyThere) => {
             Redirect::to(&format!("/people/{id}#relationships")).into_response()
@@ -461,14 +441,14 @@ pub async fn add_relationship(
             render_person(
                 &s,
                 &a,
-                id,
+                &id,
                 Some("Those two are already linked in a way that conflicts (e.g. parent and child can't also be partners). Remove that link first."),
                 StatusCode::CONFLICT,
             )
             .await
         }
         Ok(people::RelResult::Invalid) => {
-            render_person(&s, &a, id, Some("Pick someone else from your tree."), StatusCode::BAD_REQUEST).await
+            render_person(&s, &a, &id, Some("Pick someone else from your tree."), StatusCode::BAD_REQUEST).await
         }
         Err(e) => {
             warn!("adding relationship for {id} failed: {e}");
@@ -480,19 +460,22 @@ pub async fn add_relationship(
 pub async fn delete_relationship(
     State(s): State<AppState>,
     headers: HeaderMap,
-    Path(rel_id): Path<i64>,
-    Form(b): Form<Back>,
+    Path(id): Path<String>,
+    Form(f): Form<RelForm>,
 ) -> Response {
     let a = match signed_in(&s, &headers) {
         Ok(a) => a,
         Err(r) => return r,
     };
-    let result = people::delete_relationship(&auth::conn(&s), &a.immich_user_id, rel_id);
+    let Some(relation) = people::Relation::parse(&f.relation) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let result = people::delete_relationship(&s.people, &a.immich_user_id, &id, relation, &f.other);
     match result {
-        Ok(true) => Redirect::to(&format!("/people/{}#relationships", b.back)).into_response(),
+        Ok(true) => Redirect::to(&format!("/people/{id}#relationships")).into_response(),
         Ok(false) => StatusCode::NOT_FOUND.into_response(),
         Err(e) => {
-            warn!("deleting relationship {rel_id} failed: {e}");
+            warn!("deleting a relationship of {id} failed: {e}");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }
@@ -551,12 +534,14 @@ BDAY:2019-04-01\r\nTEL;type=CELL:+1 555 010 0001\r\nPHOTO;ENCODING=b:abc\r\nEND:
 
     fn setup(name: &str) -> Env {
         let dir = std::env::temp_dir().join(format!("fb-pw-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
         let state = AppState {
             db: Arc::new(Mutex::new(db::open(":memory:").unwrap())),
             http: reqwest::Client::new(),
             immich_url: String::new(),
             immich_api_key: String::new(),
-            keys: KeyStore::new(dir).unwrap(),
+            keys: KeyStore::new(dir.join("keys")).unwrap(),
+            people: Arc::new(crate::store::Store::new(dir.join("trees")).unwrap()),
             cookie_secure: false,
         };
         let (tim, other) = {
@@ -607,16 +592,13 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         String::from_utf8(axum::body::to_bytes(r.into_body(), 1 << 22).await.unwrap().to_vec()).unwrap()
     }
 
-    fn first_field_id(env: &Env, owner: &str, kind: &str) -> i64 {
-        let c = auth::conn(&env.state);
-        // Search everyone: the owner's own (empty) person may be listed first.
-        people::list_people(&c, owner)
+    /// "/people/<pid>/fields/<n>" for the first detail of this kind (anyone's).
+    fn first_field_id(env: &Env, owner: &str, kind: &str) -> String {
+        people::list_people(&env.state.people, owner)
             .unwrap()
             .iter()
-            .flat_map(|p| p.fields.iter())
-            .find(|f| f.kind == kind)
+            .find_map(|p| p.fields.iter().find(|f| f.kind == kind).map(|f| format!("/people/{}/fields/{}", p.id, f.id)))
             .unwrap()
-            .id
     }
 
     #[tokio::test]
@@ -664,13 +646,12 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         let env = setup("field");
         send(&env, upload(&env.tim, CARD)).await;
         let id = first_field_id(&env, TIM, "phone");
-        let r = send(&env, form(&format!("/people/fields/{id}/private"), &env.other, "private=1")).await;
+        let r = send(&env, form(&format!("{id}/private"), &env.other, "private=1")).await;
         assert_eq!(r.status(), StatusCode::NOT_FOUND);
-        let r = send(&env, form(&format!("/people/fields/{id}/private"), &env.tim, "private=1")).await;
+        let r = send(&env, form(&format!("{id}/private"), &env.tim, "private=1")).await;
         assert_eq!(r.status(), StatusCode::SEE_OTHER);
-        let c = auth::conn(&env.state);
-        let list = people::list_people(&c, TIM).unwrap();
-        assert!(list.iter().flat_map(|p| &p.fields).find(|f| f.id == id).unwrap().private_here);
+        let list = people::list_people(&env.state.people, TIM).unwrap();
+        assert!(list.iter().flat_map(|p| &p.fields).find(|f| f.kind == "phone").unwrap().private_here);
     }
 
     #[tokio::test]
@@ -681,18 +662,17 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         assert_eq!(r.status(), StatusCode::SEE_OTHER);
         let body = text(send(&env, page("/people", Some(&env.tim))).await).await;
         assert!(body.contains("Private for everyone"));
-        assert!(people::private_kinds(&auth::conn(&env.state), TIM).unwrap().contains("birthday"));
+        assert!(people::private_kinds(&env.state.people, TIM).unwrap().contains("birthday"));
         let r = send(&env, form("/privacy/shoe-size", &env.tim, "private=1")).await;
         assert_eq!(r.status(), StatusCode::NOT_FOUND);
     }
 
-    fn person_id(env: &Env, owner: &str, name: &str) -> i64 {
-        let c = auth::conn(&env.state);
-        people::list_people(&c, owner).unwrap().into_iter().find(|p| p.display_name == name).unwrap().id
+    fn person_id(env: &Env, owner: &str, name: &str) -> String {
+        people::list_people(&env.state.people, owner).unwrap().into_iter().find(|p| p.display_name == name).unwrap().id
     }
 
-    fn me_id(env: &Env) -> i64 {
-        people::ensure_self(&auth::conn(&env.state), TIM, "Tim").unwrap()
+    fn me_id(env: &Env) -> String {
+        people::ensure_self(&env.state.people, TIM, "Tim").unwrap()
     }
 
     #[tokio::test]
@@ -724,10 +704,9 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         // The person page says it from their side, and the link can be removed.
         let body = text(send(&env, page(&format!("/people/{avery}"), Some(&env.tim))).await).await;
         assert!(body.contains("is the <strong>child</strong> of"));
-        let rid = people::relationships(&auth::conn(&env.state), TIM).unwrap()[0].id;
-        let r = send(&env, form(&format!("/relationships/{rid}/delete"), &env.tim, &format!("back={avery}"))).await;
+        let r = send(&env, form(&format!("/people/{avery}/relationships/delete"), &env.tim, &format!("relation=child&other={me}"))).await;
         assert_eq!(r.status(), StatusCode::SEE_OTHER);
-        assert!(people::relationships(&auth::conn(&env.state), TIM).unwrap().is_empty());
+        assert!(people::relationships(&env.state.people, TIM).unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -746,10 +725,10 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         assert_eq!(r.status(), StatusCode::NOT_FOUND);
         let r = send(&env, form(&format!("/people/{avery}/relationships"), &env.other, &format!("relation=child&other={me}"))).await;
         assert_eq!(r.status(), StatusCode::NOT_FOUND);
-        assert_eq!(people::relationships(&auth::conn(&env.state), OTHER).unwrap().len(), 0);
-        let rid = people::relationships(&auth::conn(&env.state), TIM).unwrap()[0].id;
-        let r = send(&env, form(&format!("/relationships/{rid}/delete"), &env.other, "back=1")).await;
+        assert_eq!(people::relationships(&env.state.people, OTHER).unwrap().len(), 0);
+        let r = send(&env, form(&format!("/people/{avery}/relationships/delete"), &env.other, &format!("relation=child&other={me}"))).await;
         assert_eq!(r.status(), StatusCode::NOT_FOUND);
+        assert_eq!(people::relationships(&env.state.people, TIM).unwrap().len(), 1);
     }
 
     #[tokio::test]
@@ -758,8 +737,9 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         send(&env, upload(&env.tim, CARD)).await;
         let avery = person_id(&env, TIM, "Avery Example");
         let id = first_field_id(&env, TIM, "phone");
-        let r = send(&env, form(&format!("/people/fields/{id}/private"), &env.tim, &format!("private=1&back={avery}"))).await;
-        assert_eq!(r.headers()[header::LOCATION], format!("/people/{avery}#f{id}").as_str());
+        let r = send(&env, form(&format!("{id}/private"), &env.tim, "private=1&from=person")).await;
+        let n = id.rsplit('/').next().unwrap();
+        assert_eq!(r.headers()[header::LOCATION], format!("/people/{avery}#f-{avery}-{n}").as_str());
     }
 
     // ---- with a fake Immich serving people and thumbnails ----
@@ -807,7 +787,7 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         assert!(!body.contains("Hidden Face"), "hidden Immich people aren't offered");
         let r = send(&env, form(&format!("/people/{avery}/immich"), &env.tim, "immich_person_id=aaaa-1111")).await;
         assert_eq!(r.status(), StatusCode::SEE_OTHER);
-        let p = people::get_person(&auth::conn(&env.state), TIM, avery).unwrap().unwrap();
+        let p = people::get_person(&env.state.people, TIM, &avery).unwrap().unwrap();
         assert_eq!(p.immich_person_id.as_deref(), Some("aaaa-1111"));
         // Shown in the tree (unconnected section) with the face thumbnail.
         let body = text(send(&env, page("/", Some(&env.tim))).await).await;
@@ -819,7 +799,7 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         // Unlink.
         let r = send(&env, form(&format!("/people/{avery}/immich/unlink"), &env.tim, "")).await;
         assert_eq!(r.status(), StatusCode::SEE_OTHER);
-        assert_eq!(people::get_person(&auth::conn(&env.state), TIM, avery).unwrap().unwrap().immich_person_id, None);
+        assert_eq!(people::get_person(&env.state.people, TIM, &avery).unwrap().unwrap().immich_person_id, None);
     }
 
     #[tokio::test]
@@ -875,11 +855,11 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         let r = send(&env, form(&format!("/people/{id}/fields"), &env.other, "kind=note&value=x")).await;
         assert_eq!(r.status(), StatusCode::BAD_REQUEST);
         let fid = first_field_id(&env, TIM, "phone");
-        let r = send(&env, form(&format!("/people/fields/{fid}/delete"), &env.other, "from=people")).await;
+        let r = send(&env, form(&format!("{fid}/delete"), &env.other, "from=people")).await;
         assert_eq!(r.status(), StatusCode::NOT_FOUND);
-        let r = send(&env, form(&format!("/people/fields/{fid}/delete"), &env.tim, "from=person")).await;
+        let r = send(&env, form(&format!("{fid}/delete"), &env.tim, "from=person")).await;
         assert_eq!(r.headers()[header::LOCATION], format!("/people/{id}#details").as_str());
-        let p = people::get_person(&auth::conn(&env.state), TIM, id).unwrap().unwrap();
+        let p = people::get_person(&env.state.people, TIM, &id).unwrap().unwrap();
         assert!(p.fields.iter().all(|f| f.kind != "phone"));
     }
 

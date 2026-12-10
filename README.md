@@ -7,7 +7,7 @@ A people-first layer on top of Immich. Contacts come in, get matched to the peop
 ## Architecture
 
 - **Immich** is the core engine and source of truth for photos, faces, and albums.
-- **Companion service** (own small database) holds people, contact details, and relationships. Reads Immich's people/albums/faces through its API.
+- **Companion service** keeps each account's family tree as **markdown files** (people, details, relationships; journal next) and a small SQLite database for accounts and sign-in sessions only. Reads Immich's people/albums/faces through its API.
 - **Immich workflow plugin** (filters/actions) feeds the companion events such as new photos. Immich plugins are workflow-only: no custom pages, and third-party install is manual.
 - **Web UI** (small) shows the tree, linked from Immich.
 
@@ -39,7 +39,30 @@ Built for other people to run, so no secret is hand-edited into an `.env`.
 - **Identity:** each event carries a workflow `authToken` used only for a few host functions (albums, tags, http); a plugin gets no general API key, so it can't replace the per-user key Family Branch creates.
 - **No UI extensions:** no pages, menus or person-page links, only workflow-builder hints. Family Branch's web UI stays separate, linked from Immich.
 
+## Storage (decided 2026-12-10)
+
+Family data is plain markdown with YAML front matter (`src/store.rs`), so it can be read and edited in any editor (Obsidian), versioned with git and synced like any folder.
+
+**Where it lives is the person running it's choice:** `FAMILY_BRANCH_DATA` in `.env` (default `./data` beside the compose file) is a folder on the host mounted into the container at `/data`. It holds the trees, the sign-in database and the Immich keys; backups and syncing are up to them. It is never in the image or in git.
+
+```text
+data/trees/<immich user id>/          (TREES_DIR, default: trees/ beside the database)
+  tree.md                             root: <your person id>; private_kinds: [...]; notes below
+  people/<person guid>/person.md      one folder per person
+```
+
+`person.md` front matter: `name`, `me` (the owner), `immich_person_id`, `source` (contact match key), `parents`, `partners`, `siblings` (person ids), and `details` (each `kind`, optional `label`, `value`, `private`, `typed`). Everything below the front matter is free notes, kept as written.
+
+- **Person ids are Family Branch's own GUIDs** (UUID v4), and are the folder names: no names anywhere in paths. Trees from before this rule (name-based ids like `avery-example-7f3a`) are renamed to GUIDs at start, links included. Not Immich's ids: not everyone has a face in Immich, and Immich ids change when faces are merged. The Immich id is a field.
+- **Relationships:** parents are listed in the child's file (children are found from that). Partners and siblings are written on both people; either side is enough when reading, so a hand edit to one file can't half-break it.
+- **Journal (next):** its own `journal/` folder, one file per entry listing the people in it, rather than per person, because one story often has several people.
+- **Reads** look at the files fresh on every request, so edits made elsewhere show up at once. Family-sized trees (hundreds of people) are milliseconds; a cache can come later if needed. **Writes** go through one lock (read, change, write) and are atomic (temp file + rename); files are 0600, folders 0700.
+- **Hand edits:** a `person.md` that doesn't parse is skipped (and logged) instead of breaking the tree; values are read as text whatever YAML type they look like; links to people who don't exist are ignored.
+- **SQLite** (`DB_PATH`) now holds only accounts and sessions. On first start after this change, people in the old tables (schema v1-v3) were copied into markdown and the tables dropped (schema v4); the database as it was is kept as `<db>.before-markdown`.
+
 ## Data model
+
+History: schema v1-v3 below described the SQLite tables people lived in until the markdown move (2026-12-10). The rules (privacy, relationships, re-import) carry over unchanged to the files.
 
 Schema v1 (2026-12-10, `src/db.rs`; version in `PRAGMA user_version`):
 
@@ -56,7 +79,6 @@ Schema v1 (2026-12-10, `src/db.rs`; version in `PRAGMA user_version`):
 - **Tree drawing (`tree::layout`):** server-side positions, 168x68 cards, partners side by side joined by a line, children centred under their parents on a bar. 2/3/4 generations pick rows around you (children first, then parents, then grandparents). Cards show birth/death years from the Birthday and Date of death details; an orange badge marks a living person's birthday within 60 days.
 - **Field kinds:** besides the vCard ones, Place of birth, Date of death, Place of death, and Other (a field you name yourself; its label is the name).
 - **Pages:** a top bar on every page with Tree, People and a person icon (your linked Immich face, if any) opening the account menu: who you are, connection status, Sign out, and Disconnect from Immich (its own page, since it needs the password).
-- `journal_entry`, `journal_person` exist (owner-scoped) but nothing writes them yet.
 
 ## Imports
 

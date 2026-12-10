@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Node {
-    pub person_id: i64,
+    pub person_id: String,
     /// Generations relative to the owner: -1 parents, +1 children.
     pub generation: i32,
     /// "You", "Child", "Grandparent", "Parent-in-law", "Relative"...
@@ -20,7 +20,7 @@ pub struct Tree {
     /// Generations from oldest to youngest, each in the order people were reached.
     pub rows: Vec<(i32, Vec<Node>)>,
     /// People with no chain of relationships back to the owner.
-    pub unconnected: Vec<i64>,
+    pub unconnected: Vec<String>,
 }
 
 /// `r` is how a neighbour relates to the current person: their generation offset
@@ -60,11 +60,11 @@ fn label(path: &[&str]) -> String {
 }
 
 /// `people`: every person id in the owner's tree, in display order.
-pub fn build(me: i64, people: &[i64], rels: &[RelationshipRow]) -> Tree {
+pub fn build(me: &str, people: &[String], rels: &[RelationshipRow]) -> Tree {
     // edges[who] = (neighbour, how the neighbour relates to who)
-    let mut edges: HashMap<i64, Vec<(i64, Relation)>> = HashMap::new();
+    let mut edges: HashMap<String, Vec<(String, Relation)>> = HashMap::new();
     for r in rels {
-        for who in [r.person_a, r.person_b] {
+        for who in [&r.person_a, &r.person_b] {
             if let Some((other, rel)) = r.from_side(who) {
                 // `rel` is how `who` relates to `other`; store how `other` relates to `who`.
                 let back = match rel {
@@ -72,7 +72,7 @@ pub fn build(me: i64, people: &[i64], rels: &[RelationshipRow]) -> Tree {
                     Relation::ChildOf => Relation::ParentOf,
                     x => x,
                 };
-                edges.entry(who).or_default().push((other, back));
+                edges.entry(who.clone()).or_default().push((other, back));
             }
         }
     }
@@ -81,23 +81,23 @@ pub fn build(me: i64, people: &[i64], rels: &[RelationshipRow]) -> Tree {
         list.sort_by_key(|(_, r)| !matches!(r, Relation::PartnerOf));
     }
 
-    let mut placed: HashMap<i64, (i32, Vec<&'static str>)> = HashMap::new();
-    let mut order: Vec<i64> = Vec::new();
-    let mut queue = VecDeque::from([me]);
-    placed.insert(me, (0, Vec::new()));
-    order.push(me);
+    let mut placed: HashMap<String, (i32, Vec<&'static str>)> = HashMap::new();
+    let mut order: Vec<String> = Vec::new();
+    let mut queue = VecDeque::from([me.to_string()]);
+    placed.insert(me.to_string(), (0, Vec::new()));
+    order.push(me.to_string());
     while let Some(cur) = queue.pop_front() {
         let (gen, path) = placed[&cur].clone();
-        for &(other, rel) in edges.get(&cur).map(Vec::as_slice).unwrap_or(&[]) {
-            if placed.contains_key(&other) {
+        for (other, rel) in edges.get(&cur).map(Vec::as_slice).unwrap_or(&[]) {
+            if placed.contains_key(other) {
                 continue;
             }
-            let (dg, word) = step(rel);
+            let (dg, word) = step(*rel);
             let mut p = path.clone();
             p.push(word);
-            placed.insert(other, (gen + dg, p));
-            order.push(other);
-            queue.push_back(other);
+            placed.insert(other.clone(), (gen + dg, p));
+            order.push(other.clone());
+            queue.push_back(other.clone());
         }
     }
 
@@ -105,14 +105,14 @@ pub fn build(me: i64, people: &[i64], rels: &[RelationshipRow]) -> Tree {
     for id in &order {
         let (g, path) = &placed[id];
         rows.entry(*g).or_default().push(Node {
-            person_id: *id,
+            person_id: id.clone(),
             generation: *g,
             relation: label(path),
         });
     }
     Tree {
         rows: rows.into_iter().collect(),
-        unconnected: people.iter().copied().filter(|id| !placed.contains_key(id)).collect(),
+        unconnected: people.iter().filter(|id| !placed.contains_key(*id)).cloned().collect(),
     }
 }
 
@@ -129,7 +129,7 @@ const GROUP_GAP: i32 = 48;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Placed {
-    pub person_id: i64,
+    pub person_id: String,
     pub x: i32,
     pub y: i32,
 }
@@ -177,44 +177,44 @@ fn vline(x: i32, y1: i32, y2: i32) -> Line {
 /// Lay out the given generations: partners side by side joined by a line, and
 /// each set of children hung from a bar under their parents.
 pub fn layout(t: &Tree, rels: &[RelationshipRow], gens: &[i32]) -> Layout {
-    let mut parents_of: HashMap<i64, Vec<i64>> = HashMap::new();
-    let mut partners_of: HashMap<i64, Vec<i64>> = HashMap::new();
+    let mut parents_of: HashMap<String, Vec<String>> = HashMap::new();
+    let mut partners_of: HashMap<String, Vec<String>> = HashMap::new();
     for r in rels {
         match r.kind.as_str() {
-            "parent" => parents_of.entry(r.person_b).or_default().push(r.person_a),
+            "parent" => parents_of.entry(r.person_b.clone()).or_default().push(r.person_a.clone()),
             "partner" => {
-                partners_of.entry(r.person_a).or_default().push(r.person_b);
-                partners_of.entry(r.person_b).or_default().push(r.person_a);
+                partners_of.entry(r.person_a.clone()).or_default().push(r.person_b.clone());
+                partners_of.entry(r.person_b.clone()).or_default().push(r.person_a.clone());
             }
             _ => {}
         }
     }
-    let rows: Vec<(i32, Vec<i64>)> = t
+    let rows: Vec<(i32, Vec<String>)> = t
         .rows
         .iter()
         .filter(|(g, _)| gens.contains(g))
-        .map(|(g, nodes)| (*g, nodes.iter().map(|n| n.person_id).collect()))
+        .map(|(g, nodes)| (*g, nodes.iter().map(|n| n.person_id.clone()).collect()))
         .collect();
 
     let mut out = Layout::default();
-    let mut at: HashMap<i64, (i32, i32)> = HashMap::new(); // id -> (x, y)
-    let mut gen_of: HashMap<i64, i32> = HashMap::new();
+    let mut at: HashMap<String, (i32, i32)> = HashMap::new(); // id -> (x, y)
+    let mut gen_of: HashMap<String, i32> = HashMap::new();
     // Parents shown in the row above, per child.
-    let mut shown_parents: HashMap<i64, Vec<i64>> = HashMap::new();
+    let mut shown_parents: HashMap<String, Vec<String>> = HashMap::new();
 
     for (ri, (g, ids)) in rows.iter().enumerate() {
         let y = PAD + ri as i32 * ROW_STEP;
-        let center = |ps: &Vec<i64>, at: &HashMap<i64, (i32, i32)>| -> i32 {
+        let center = |ps: &Vec<String>, at: &HashMap<String, (i32, i32)>| -> i32 {
             ps.iter().map(|p| at[p].0 + CARD_W / 2).sum::<i32>() / ps.len() as i32
         };
         for id in ids {
-            let mut ps: Vec<i64> = parents_of
+            let mut ps: Vec<String> = parents_of
                 .get(id)
-                .map(|v| v.iter().copied().filter(|p| gen_of.get(p) == Some(&(g - 1))).collect())
+                .map(|v| v.iter().filter(|p| gen_of.get(*p) == Some(&(g - 1))).cloned().collect())
                 .unwrap_or_default();
             ps.sort();
             if !ps.is_empty() {
-                shown_parents.insert(*id, ps);
+                shown_parents.insert(id.clone(), ps);
             }
         }
         // Children under their parents (left to right); the rest keep walk order.
@@ -225,15 +225,15 @@ pub fn layout(t: &Tree, rels: &[RelationshipRow], gens: &[i32]) -> Layout {
         });
         // Units: a person and their partners in this row, side by side.
         let mut used = std::collections::HashSet::new();
-        let mut units: Vec<(Option<Vec<i64>>, Vec<i64>)> = Vec::new();
+        let mut units: Vec<(Option<Vec<String>>, Vec<String>)> = Vec::new();
         for id in &sorted {
-            if !used.insert(*id) {
+            if !used.insert(id.clone()) {
                 continue;
             }
-            let mut unit = vec![*id];
+            let mut unit = vec![id.clone()];
             for p in partners_of.get(id).map(Vec::as_slice).unwrap_or(&[]) {
-                if ids.contains(p) && used.insert(*p) {
-                    unit.push(*p);
+                if ids.contains(p) && used.insert(p.clone()) {
+                    unit.push(p.clone());
                 }
             }
             let key = unit.iter().find_map(|m| shown_parents.get(m).cloned());
@@ -248,7 +248,7 @@ pub fn layout(t: &Tree, rels: &[RelationshipRow], gens: &[i32]) -> Layout {
             while j < units.len() && units[j].0 == key {
                 j += 1;
             }
-            let unit_w = |u: &Vec<i64>| u.len() as i32 * CARD_W + (u.len() as i32 - 1) * COUPLE_GAP;
+            let unit_w = |u: &Vec<String>| u.len() as i32 * CARD_W + (u.len() as i32 - 1) * COUPLE_GAP;
             let width: i32 =
                 units[i..j].iter().map(|(_, u)| unit_w(u)).sum::<i32>() + (j - i - 1) as i32 * UNIT_GAP;
             let mut x = match &key {
@@ -258,9 +258,9 @@ pub fn layout(t: &Tree, rels: &[RelationshipRow], gens: &[i32]) -> Layout {
             for (_, unit) in &units[i..j] {
                 for (k, id) in unit.iter().enumerate() {
                     let cx = x + k as i32 * (CARD_W + COUPLE_GAP);
-                    at.insert(*id, (cx, y));
-                    gen_of.insert(*id, *g);
-                    out.cards.push(Placed { person_id: *id, x: cx, y });
+                    at.insert(id.clone(), (cx, y));
+                    gen_of.insert(id.clone(), *g);
+                    out.cards.push(Placed { person_id: id.clone(), x: cx, y });
                 }
                 x += unit_w(unit) + UNIT_GAP;
             }
@@ -274,18 +274,18 @@ pub fn layout(t: &Tree, rels: &[RelationshipRow], gens: &[i32]) -> Layout {
     for (a, list) in &partners_of {
         for b in list {
             let (Some(&(xa, ya)), Some(&(xb, yb))) = (at.get(a), at.get(b)) else { continue };
-            if ya == yb && (xa - xb).abs() == CARD_W + COUPLE_GAP && done.insert((*a.min(b), *a.max(b))) {
+            if ya == yb && (xa - xb).abs() == CARD_W + COUPLE_GAP && done.insert((a.min(b).clone(), a.max(b).clone())) {
                 out.lines.push(hline(xa.min(xb) + CARD_W, xa.max(xb), ya + CARD_H / 2));
             }
         }
     }
     // Children hung from a bar under their parents.
-    let mut families: Vec<(Vec<i64>, Vec<i64>)> = Vec::new();
+    let mut families: Vec<(Vec<String>, Vec<String>)> = Vec::new();
     for c in &out.cards {
         if let Some(ps) = shown_parents.get(&c.person_id) {
             match families.iter_mut().find(|(k, _)| k == ps) {
-                Some((_, kids)) => kids.push(c.person_id),
-                None => families.push((ps.clone(), vec![c.person_id])),
+                Some((_, kids)) => kids.push(c.person_id.clone()),
+                None => families.push((ps.clone(), vec![c.person_id.clone()])),
             }
         }
     }
@@ -386,11 +386,16 @@ pub fn month_name(m: u32) -> &'static str {
 mod tests {
     use super::*;
 
-    fn rel(id: i64, a: i64, b: i64, kind: &str) -> RelationshipRow {
-        RelationshipRow { id, person_a: a, person_b: b, kind: kind.into() }
+    fn rel(_n: i64, a: i64, b: i64, kind: &str) -> RelationshipRow {
+        RelationshipRow { person_a: a.to_string(), person_b: b.to_string(), kind: kind.into() }
+    }
+
+    fn ids(list: &[i64]) -> Vec<String> {
+        list.iter().map(i64::to_string).collect()
     }
 
     fn relation_of(t: &Tree, id: i64) -> (i32, String) {
+        let id = id.to_string();
         t.rows
             .iter()
             .flat_map(|(_, r)| r)
@@ -401,7 +406,7 @@ mod tests {
 
     #[test]
     fn just_me() {
-        let t = build(1, &[1], &[]);
+        let t = build("1", &ids(&[1]), &[]);
         assert_eq!(t.rows.len(), 1);
         assert_eq!(relation_of(&t, 1), (0, "You".into()));
         assert!(t.unconnected.is_empty());
@@ -410,7 +415,7 @@ mod tests {
     #[test]
     fn me_and_a_child() {
         // 1 is parent of 2.
-        let t = build(1, &[1, 2], &[rel(1, 1, 2, "parent")]);
+        let t = build("1", &ids(&[1, 2]), &[rel(1, 1, 2, "parent")]);
         assert_eq!(relation_of(&t, 2), (1, "Child".into()));
         assert_eq!(t.rows.iter().map(|(g, _)| *g).collect::<Vec<_>>(), [0, 1]);
     }
@@ -429,7 +434,7 @@ mod tests {
             rel(7, 7, 2, "parent"),
             rel(8, 3, 8, "partner"),
         ];
-        let t = build(1, &[1, 2, 3, 4, 5, 6, 7, 8, 9], &rels);
+        let t = build("1", &ids(&[1, 2, 3, 4, 5, 6, 7, 8, 9]), &rels);
         assert_eq!(relation_of(&t, 2), (0, "Partner".into()));
         assert_eq!(relation_of(&t, 3), (1, "Child".into()));
         assert_eq!(relation_of(&t, 4), (-1, "Parent".into()));
@@ -437,11 +442,11 @@ mod tests {
         assert_eq!(relation_of(&t, 6), (1, "Niece or nephew".into()));
         assert_eq!(relation_of(&t, 7), (-1, "Parent-in-law".into()));
         assert_eq!(relation_of(&t, 8), (1, "Child-in-law".into()));
-        assert_eq!(t.unconnected, [9]);
+        assert_eq!(t.unconnected, ["9"]);
         // Oldest generation first; my partner sits right after me.
         assert_eq!(t.rows.iter().map(|(g, _)| *g).collect::<Vec<_>>(), [-1, 0, 1]);
-        let mine: Vec<i64> = t.rows[1].1.iter().map(|n| n.person_id).collect();
-        assert_eq!(&mine[..2], [1, 2]);
+        let mine: Vec<String> = t.rows[1].1.iter().map(|n| n.person_id.clone()).collect();
+        assert_eq!(&mine[..2], ["1", "2"]);
     }
 
     #[test]
@@ -457,11 +462,11 @@ mod tests {
             rel(7, 1, 6, "parent"),
             rel(8, 2, 6, "parent"),
         ];
-        let t = build(1, &[1, 2, 3, 4, 5, 6], &rels);
+        let t = build("1", &ids(&[1, 2, 3, 4, 5, 6]), &rels);
         let gens = pick_generations(&t, 3);
         assert_eq!(gens, [-1, 0, 1]);
         let l = layout(&t, &rels, &gens);
-        let at = |id: i64| l.cards.iter().find(|c| c.person_id == id).map(|c| (c.x, c.y)).unwrap();
+        let at = |id: i64| l.cards.iter().find(|c| c.person_id == id.to_string()).map(|c| (c.x, c.y)).unwrap();
         // Partners side by side in each row.
         assert_eq!(at(1).1, at(2).1);
         assert_eq!((at(1).0 - at(2).0).abs(), CARD_W + COUPLE_GAP);
@@ -488,10 +493,10 @@ mod tests {
     #[test]
     fn fewer_generations_prefer_children_then_parents() {
         let rels = [rel(1, 4, 1, "parent"), rel(2, 1, 3, "parent")];
-        let t = build(1, &[1, 3, 4], &rels);
+        let t = build("1", &ids(&[1, 3, 4]), &rels);
         assert_eq!(pick_generations(&t, 2), [0, 1]);
         assert_eq!(pick_generations(&t, 4), [-1, 0, 1]);
-        let t = build(1, &[1, 4], &[rel(1, 4, 1, "parent")]);
+        let t = build("1", &ids(&[1, 4]), &[rel(1, 4, 1, "parent")]);
         assert_eq!(pick_generations(&t, 2), [-1, 0]);
     }
 
