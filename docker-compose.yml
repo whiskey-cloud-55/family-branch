@@ -1,0 +1,13 @@
+services:
+  family-branch:
+    build: .
+    container_name: family-branch
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./data:/data
+    ports:
+      # Tailscale-only: bind to the host's tailnet IP (or 127.0.0.1 for local dev)
+      - "${FAMILY_BRANCH_BIND:-127.0.0.1}:${FAMILY_BRANCH_PORT:-8099}:8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"

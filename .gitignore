@@ -1,0 +1,6 @@
+target/
+.env
+data/
+dev/test-account.env
+dev/.check-tmp.*
+.DS_Store

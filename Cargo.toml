@@ -1,0 +1,26 @@
+[package]
+name = "family-branch"
+version = "0.1.0"
+edition = "2021"
+description = "Companion service for Immich: people, relationships, journal"
+publish = false
+
+[dependencies]
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "time"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+getrandom = "0.2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[profile.release]
+lto = "thin"
+strip = true
+codegen-units = 1
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
