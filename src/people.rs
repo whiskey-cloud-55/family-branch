@@ -94,7 +94,7 @@ pub fn import_cards(
                     .query_map([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
                     .collect::<Result<_, _>>()?;
                 drop(stmt);
-                tx.execute("DELETE FROM person_field WHERE person_id = ?1", [id])?;
+                tx.execute("DELETE FROM person_field WHERE person_id = ?1 AND manual = 0", [id])?;
                 tx.execute(
                     "UPDATE person SET display_name = ?1, updated_at = datetime('now') WHERE id = ?2",
                     params![display, id],
@@ -134,6 +134,8 @@ pub struct FieldView {
     pub private_here: bool,
     /// Its kind is marked private for everyone.
     pub private_everywhere: bool,
+    /// Typed in by the user (kept on re-import, removable); otherwise imported.
+    pub manual: bool,
 }
 
 impl FieldView {
@@ -167,7 +169,7 @@ pub fn get_person(c: &Connection, owner: &str, id: i64) -> rusqlite::Result<Opti
 fn query_people(c: &Connection, owner: &str, only: Option<i64>) -> rusqlite::Result<Vec<PersonView>> {
     let mut stmt = c.prepare(
         "SELECT p.id, p.display_name, p.immich_person_id, p.is_self,
-                f.id, f.kind, f.label, f.value, f.private, pk.kind IS NOT NULL
+                f.id, f.kind, f.label, f.value, f.private, pk.kind IS NOT NULL, f.manual
            FROM person p
            LEFT JOIN person_field f ON f.person_id = p.id
            LEFT JOIN private_kind pk ON pk.owner_user_id = p.owner_user_id AND pk.kind = f.kind
@@ -195,10 +197,57 @@ fn query_people(c: &Connection, owner: &str, only: Option<i64>) -> rusqlite::Res
                 value: r.get(7)?,
                 private_here: r.get(8)?,
                 private_everywhere: r.get(9)?,
+                manual: r.get(10)?,
             });
         }
     }
     Ok(people)
+}
+
+/// Add a detail typed in by the user. Returns the new field's id, or None if the
+/// person isn't `owner`'s, the kind is unknown, or the value is empty.
+pub fn add_field(
+    c: &Connection,
+    owner: &str,
+    person_id: i64,
+    kind_id: &str,
+    label: &str,
+    value: &str,
+) -> rusqlite::Result<Option<i64>> {
+    let value = value.trim();
+    if kind(kind_id).is_none() || value.is_empty() || value.len() > 4000 || label.len() > 100 {
+        return Ok(None);
+    }
+    let n = c.execute(
+        "INSERT INTO person_field (person_id, kind, label, value, position, private, manual)
+         SELECT p.id, ?3, ?4, ?5,
+                1000 + (SELECT count(*) FROM person_field WHERE person_id = p.id), 0, 1
+           FROM person p WHERE p.id = ?2 AND p.owner_user_id = ?1",
+        params![owner, person_id, kind_id, label.trim(), value],
+    )?;
+    if n == 1 {
+        c.execute("UPDATE person SET updated_at = datetime('now') WHERE id = ?1", [person_id])?;
+        Ok(Some(c.last_insert_rowid()))
+    } else {
+        Ok(None)
+    }
+}
+
+/// Remove a detail the user typed in (imported ones come from the contact card).
+/// Returns the person it belonged to, or None if it isn't `owner`'s manual field.
+pub fn delete_field(c: &Connection, owner: &str, field_id: i64) -> rusqlite::Result<Option<i64>> {
+    let person: Option<i64> = c
+        .query_row(
+            "SELECT f.person_id FROM person_field f JOIN person p ON p.id = f.person_id
+              WHERE f.id = ?1 AND f.manual = 1 AND p.owner_user_id = ?2",
+            params![field_id, owner],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if person.is_some() {
+        c.execute("DELETE FROM person_field WHERE id = ?1", [field_id])?;
+    }
+    Ok(person)
 }
 
 /// Mark one field private (or not). Returns false if the field isn't `owner`'s.
@@ -257,6 +306,19 @@ pub fn ensure_self(c: &Connection, owner: &str, name: &str) -> rusqlite::Result<
         params![owner, name],
     )?;
     Ok(c.last_insert_rowid())
+}
+
+/// Add a person by hand (no contact card). Returns None for an empty or overlong name.
+pub fn add_person(c: &Connection, owner: &str, name: &str) -> rusqlite::Result<Option<i64>> {
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    if name.is_empty() || name.len() > 200 {
+        return Ok(None);
+    }
+    c.execute(
+        "INSERT INTO person (owner_user_id, display_name) VALUES (?1, ?2)",
+        params![owner, name],
+    )?;
+    Ok(Some(c.last_insert_rowid()))
 }
 
 #[derive(Debug, PartialEq)]
@@ -571,7 +633,7 @@ BDAY:2019-04-01\r\nTEL;type=CELL:+1 555 010 0001\r\nEMAIL;type=HOME:avery@exampl
         }
         let c = db::open(path.to_str().unwrap()).unwrap();
         let v: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert_eq!(v, 2);
+        assert_eq!(v, 3);
         let has_owner: i64 = c
             .query_row("SELECT count(*) FROM pragma_table_info('person') WHERE name = 'owner_user_id'", [], |r| r.get(0))
             .unwrap();
@@ -646,5 +708,37 @@ BDAY:2019-04-01\r\nTEL;type=CELL:+1 555 010 0001\r\nEMAIL;type=HOME:avery@exampl
         assert!(!delete_relationship(&c, OTHER, rels[0].id).unwrap());
         assert!(delete_relationship(&c, TIM, rels[0].id).unwrap());
         assert!(relationships(&c, TIM).unwrap().is_empty());
+    }
+
+    #[test]
+    fn people_can_be_added_by_hand() {
+        let c = setup();
+        let id = add_person(&c, TIM, "  Robin   Example ").unwrap().unwrap();
+        assert_eq!(get_person(&c, TIM, id).unwrap().unwrap().display_name, "Robin Example");
+        // Two hand-added people may share a name (no contact card to match on).
+        assert!(add_person(&c, TIM, "Robin Example").unwrap().is_some());
+        assert_eq!(add_person(&c, TIM, "   ").unwrap(), None);
+        assert!(get_person(&c, OTHER, id).unwrap().is_none());
+    }
+
+    #[test]
+    fn typed_in_details_survive_reimport_and_only_they_can_be_removed() {
+        let mut c = setup();
+        import_cards(&mut c, TIM, &vcard::parse(CARD)).unwrap();
+        let p = list_people(&c, TIM).unwrap().into_iter().find(|p| !p.is_self).unwrap();
+        let imported = p.fields[0].id;
+        let added = add_field(&c, TIM, p.id, "note", "", " Loves trains ").unwrap().unwrap();
+        assert_eq!(add_field(&c, TIM, p.id, "shoe-size", "", "9").unwrap(), None, "unknown kind");
+        assert_eq!(add_field(&c, TIM, p.id, "note", "", "  ").unwrap(), None, "empty value");
+        assert_eq!(add_field(&c, OTHER, p.id, "note", "", "x").unwrap(), None, "not their person");
+        import_cards(&mut c, TIM, &vcard::parse(CARD)).unwrap();
+        let p = get_person(&c, TIM, p.id).unwrap().unwrap();
+        let f = p.fields.iter().find(|f| f.id == added).expect("kept on re-import");
+        assert_eq!((f.value.as_str(), f.manual), ("Loves trains", true));
+        assert_eq!(p.fields.last().unwrap().id, added, "typed-in details come after imported ones");
+        assert_eq!(delete_field(&c, OTHER, added).unwrap(), None);
+        assert_eq!(delete_field(&c, TIM, imported).unwrap(), None, "imported details come from the card");
+        assert_eq!(delete_field(&c, TIM, added).unwrap(), Some(p.id));
+        assert!(get_person(&c, TIM, p.id).unwrap().unwrap().fields.iter().all(|f| f.id != added));
     }
 }

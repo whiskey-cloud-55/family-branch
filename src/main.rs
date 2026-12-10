@@ -41,7 +41,7 @@ pub fn router(state: AppState) -> Router {
         .route("/", get(people_web::home))
         .route("/login", get(auth::login_page).post(auth::login_submit))
         .route("/logout", post(auth::logout))
-        .route("/disconnect", post(auth::disconnect))
+        .route("/disconnect", get(auth::disconnect_page).post(auth::disconnect))
         .route("/people", get(people_web::list))
         .route("/people/{id}", get(people_web::person))
         .route("/people/{id}/immich", post(people_web::link_face))
@@ -52,6 +52,9 @@ pub fn router(state: AppState) -> Router {
         // Whole address-book exports carry photos, so allow large uploads here only.
         .route("/import", post(people_web::import).layer(DefaultBodyLimit::max(64 * 1024 * 1024)))
         .route("/people/fields/{id}/private", post(people_web::toggle_field))
+        .route("/people/fields/{id}/delete", post(people_web::delete_field))
+        .route("/people/new", post(people_web::add_person))
+        .route("/people/{id}/fields", post(people_web::add_field))
         .route("/privacy/{kind}", post(people_web::toggle_kind))
         .route("/health", get(health))
         .route("/immich/ping", get(immich_ping))

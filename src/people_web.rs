@@ -36,6 +36,23 @@ pub struct Back {
     pub back: i64,
 }
 
+/// The account menu in the top bar: the user's own face if they've linked it.
+pub fn account_menu<'a>(s: &AppState, a: &'a db::Account) -> pages::AccountMenu<'a> {
+    let face = {
+        let c = auth::conn(s);
+        people::ensure_self(&c, &a.immich_user_id, &a.name)
+            .and_then(|me| people::get_person(&c, &a.immich_user_id, me))
+            .ok()
+            .flatten()
+            .and_then(|p| p.immich_person_id)
+    };
+    pages::AccountMenu {
+        account: a,
+        connected: matches!(s.keys.get(&a.immich_user_id), Ok(Some(_))),
+        face,
+    }
+}
+
 fn signed_in(s: &AppState, headers: &HeaderMap) -> Result<db::Account, Response> {
     auth::current_account(s, headers).ok_or_else(|| Redirect::to("/login").into_response())
 }
@@ -46,7 +63,10 @@ fn render(s: &AppState, a: &db::Account, notice: Option<&str>, status: StatusCod
         people::list_people(&c, &a.immich_user_id),
         people::private_kinds(&c, &a.immich_user_id),
     ) {
-        (Ok(list), Ok(kinds)) => (status, Html(pages::people(a, &list, &kinds, notice))).into_response(),
+        (Ok(list), Ok(kinds)) => {
+            drop(c);
+            (status, Html(pages::people(&account_menu(s, a), &list, &kinds, notice))).into_response()
+        }
         (Err(e), _) | (_, Err(e)) => {
             warn!("loading people for {} failed: {e}", a.immich_user_id);
             (StatusCode::INTERNAL_SERVER_ERROR, "Couldn't load people.").into_response()
@@ -174,6 +194,95 @@ pub async fn toggle_kind(
     }
 }
 
+#[derive(Deserialize)]
+pub struct NewPerson {
+    pub name: String,
+}
+
+#[derive(Deserialize)]
+pub struct NewField {
+    pub kind: String,
+    #[serde(default)]
+    pub label: String,
+    pub value: String,
+    /// "person" to return to the person page; otherwise the People page.
+    #[serde(default)]
+    pub from: String,
+}
+
+pub async fn add_person(State(s): State<AppState>, headers: HeaderMap, Form(f): Form<NewPerson>) -> Response {
+    let a = match signed_in(&s, &headers) {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let result = people::add_person(&auth::conn(&s), &a.immich_user_id, &f.name);
+    match result {
+        Ok(Some(id)) => Redirect::to(&format!("/people/{id}")).into_response(),
+        Ok(None) => render(&s, &a, Some("Enter a name (up to 200 characters)."), StatusCode::BAD_REQUEST),
+        Err(e) => {
+            warn!("adding a person failed: {e}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+pub async fn add_field(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Form(f): Form<NewField>,
+) -> Response {
+    let a = match signed_in(&s, &headers) {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let result = people::add_field(&auth::conn(&s), &a.immich_user_id, id, &f.kind, &f.label, &f.value);
+    match result {
+        Ok(Some(fid)) if f.from == "person" => Redirect::to(&format!("/people/{id}#f{fid}")).into_response(),
+        Ok(Some(fid)) => Redirect::to(&format!("/people#f{fid}")).into_response(),
+        Ok(None) => {
+            let msg = "Pick a kind of detail and enter a value.";
+            if f.from == "person" {
+                render_person(&s, &a, id, Some(msg), StatusCode::BAD_REQUEST).await
+            } else {
+                render(&s, &a, Some(msg), StatusCode::BAD_REQUEST)
+            }
+        }
+        Err(e) => {
+            warn!("adding a detail to {id} failed: {e}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+pub async fn delete_field(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(fid): Path<i64>,
+    Form(t): Form<FromPage>,
+) -> Response {
+    let a = match signed_in(&s, &headers) {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let result = people::delete_field(&auth::conn(&s), &a.immich_user_id, fid);
+    match result {
+        Ok(Some(pid)) if t.from == "person" => Redirect::to(&format!("/people/{pid}#details")).into_response(),
+        Ok(Some(pid)) => Redirect::to(&format!("/people#p{pid}")).into_response(),
+        Ok(None) => StatusCode::NOT_FOUND.into_response(),
+        Err(e) => {
+            warn!("deleting detail {fid} failed: {e}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+#[derive(Deserialize)]
+pub struct FromPage {
+    #[serde(default)]
+    pub from: String,
+}
+
 /// The key Family Branch holds for this user (or the dev override).
 fn user_key(s: &AppState, a: &db::Account) -> Option<String> {
     match s.keys.get(&a.immich_user_id) {
@@ -188,7 +297,6 @@ pub async fn home(State(s): State<AppState>, headers: HeaderMap) -> Response {
         Ok(a) => a,
         Err(r) => return r,
     };
-    let connected = matches!(s.keys.get(&a.immich_user_id), Ok(Some(_)));
     let loaded = {
         let c = auth::conn(&s);
         people::ensure_self(&c, &a.immich_user_id, &a.name).and_then(|me| {
@@ -206,7 +314,7 @@ pub async fn home(State(s): State<AppState>, headers: HeaderMap) -> Response {
     let t = tree::build(me, &ids, &rels);
     let by_id: HashMap<i64, &people::PersonView> = list.iter().map(|p| (p.id, p)).collect();
     let section = pages::tree_section(&t, &by_id, rels.is_empty());
-    Html(pages::home(&a, connected, None, &section)).into_response()
+    Html(pages::home(&account_menu(&s, &a), None, &section)).into_response()
 }
 
 async fn render_person(
@@ -244,7 +352,7 @@ async fn render_person(
         _ => Err("Not connected to Immich.".to_string()),
     };
     let names: HashMap<i64, &str> = everyone.iter().map(|p| (p.id, p.display_name.as_str())).collect();
-    (status, Html(pages::person(&person, &everyone, &names, &rels, &faces, notice))).into_response()
+    (status, Html(pages::person(&account_menu(s, a), &person, &everyone, &names, &rels, &faces, notice))).into_response()
 }
 
 pub async fn person(State(s): State<AppState>, headers: HeaderMap, Path(id): Path<i64>) -> Response {
@@ -480,9 +588,11 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
 
     fn first_field_id(env: &Env, owner: &str, kind: &str) -> i64 {
         let c = auth::conn(&env.state);
-        people::list_people(&c, owner).unwrap()[0]
-            .fields
+        // Search everyone: the owner's own (empty) person may be listed first.
+        people::list_people(&c, owner)
+            .unwrap()
             .iter()
+            .flat_map(|p| p.fields.iter())
             .find(|f| f.kind == kind)
             .unwrap()
             .id
@@ -538,8 +648,8 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         let r = send(&env, form(&format!("/people/fields/{id}/private"), &env.tim, "private=1")).await;
         assert_eq!(r.status(), StatusCode::SEE_OTHER);
         let c = auth::conn(&env.state);
-        let p = &people::list_people(&c, TIM).unwrap()[0];
-        assert!(p.fields.iter().find(|f| f.id == id).unwrap().private_here);
+        let list = people::list_people(&c, TIM).unwrap();
+        assert!(list.iter().flat_map(|p| &p.fields).find(|f| f.id == id).unwrap().private_here);
     }
 
     #[tokio::test]
@@ -712,5 +822,49 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         assert_eq!(r.status(), StatusCode::NOT_FOUND);
         let r = send(&env, page("/immich/people/aaaa-1111/thumbnail", None)).await;
         assert_eq!(r.status(), StatusCode::SEE_OTHER);
+    }
+
+    #[tokio::test]
+    async fn people_can_be_added_by_hand_and_given_details() {
+        let env = setup("byhand");
+        let body = text(send(&env, page("/people", Some(&env.tim))).await).await;
+        assert!(body.contains("Or add someone by hand"));
+        let r = send(&env, form("/people/new", &env.tim, "name=Robin+Example")).await;
+        assert_eq!(r.status(), StatusCode::SEE_OTHER);
+        let id = person_id(&env, TIM, "Robin Example");
+        assert_eq!(r.headers()[header::LOCATION], format!("/people/{id}").as_str());
+        let r = send(&env, form("/people/new", &env.tim, "name=+++")).await;
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+
+        // From the person page.
+        let r = send(&env, form(&format!("/people/{id}/fields"), &env.tim, "kind=birthday&label=&value=1990-02-03&from=person")).await;
+        assert_eq!(r.status(), StatusCode::SEE_OTHER);
+        assert!(r.headers()[header::LOCATION].to_str().unwrap().starts_with(&format!("/people/{id}#f")));
+        // From the People page.
+        let r = send(&env, form(&format!("/people/{id}/fields"), &env.tim, "kind=phone&label=Work&value=555-0100&from=people")).await;
+        assert!(r.headers()[header::LOCATION].to_str().unwrap().starts_with("/people#f"));
+        let r = send(&env, form(&format!("/people/{id}/fields"), &env.tim, "kind=bogus&value=x&from=people")).await;
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+        let body = text(send(&env, page(&format!("/people/{id}"), Some(&env.tim))).await).await;
+        assert!(body.contains("1990-02-03") && body.contains("555-0100") && body.contains("Add detail"));
+
+        // Another account can't add to or remove from Tim's people.
+        let r = send(&env, form(&format!("/people/{id}/fields"), &env.other, "kind=note&value=x")).await;
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+        let fid = first_field_id(&env, TIM, "phone");
+        let r = send(&env, form(&format!("/people/fields/{fid}/delete"), &env.other, "from=people")).await;
+        assert_eq!(r.status(), StatusCode::NOT_FOUND);
+        let r = send(&env, form(&format!("/people/fields/{fid}/delete"), &env.tim, "from=person")).await;
+        assert_eq!(r.headers()[header::LOCATION], format!("/people/{id}#details").as_str());
+        let p = people::get_person(&auth::conn(&env.state), TIM, id).unwrap().unwrap();
+        assert!(p.fields.iter().all(|f| f.kind != "phone"));
+    }
+
+    #[tokio::test]
+    async fn imported_details_have_no_remove_button() {
+        let env = setup("noremove");
+        send(&env, upload(&env.tim, CARD)).await;
+        let body = text(send(&env, page("/people", Some(&env.tim))).await).await;
+        assert!(!body.contains("/delete\""), "only typed-in details can be removed");
     }
 }

@@ -177,6 +177,14 @@ pub async fn logout(State(s): State<AppState>, headers: HeaderMap) -> Response {
     redirect_with_cookie("/login", cookie("", 0, s.cookie_secure))
 }
 
+/// The confirm page for disconnecting (asks for the Immich password).
+pub async fn disconnect_page(State(s): State<AppState>, headers: HeaderMap) -> Response {
+    match current_account(&s, &headers) {
+        Some(a) => Html(pages::disconnect(&crate::people_web::account_menu(&s, &a), None)).into_response(),
+        None => Redirect::to("/login").into_response(),
+    }
+}
+
 /// Revoke the key in Immich (needs the password: the scoped key can't delete keys),
 /// delete it here, and end all of the user's sessions.
 pub async fn disconnect(
@@ -188,9 +196,8 @@ pub async fn disconnect(
         return Redirect::to("/login").into_response();
     };
     let home_with = |status: StatusCode, msg: &str| {
-        let connected = matches!(s.keys.get(&account.immich_user_id), Ok(Some(_)));
-        let back = r#"<p><a href="/">Back to your family tree</a></p>"#;
-        (status, Html(pages::home(&account, connected, Some(msg), back))).into_response()
+        let menu = crate::people_web::account_menu(&s, &account);
+        (status, Html(pages::disconnect(&menu, Some(msg)))).into_response()
     };
 
     let login = match immich::login(&s.http, &s.immich_url, &account.email, &p.password).await {
@@ -432,6 +439,13 @@ mod tests {
         assert_eq!(r.status(), StatusCode::OK);
         let page = text(r).await;
         assert!(page.contains("Tim") && page.contains("tim@example.com") && page.contains("Connected to Immich"));
+        // Account actions live in the top-right menu, not on the page body.
+        assert!(page.contains(r#"<details class="account">"#));
+        assert!(page.contains(r#"action="/logout""#) && page.contains(r#"href="/disconnect""#));
+        assert!(!page.contains(r#"name="password""#), "no password box on the home page");
+        let r = send(&env, get_page("/disconnect", Some(&cookie))).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        assert!(text(r).await.contains(r#"name="password""#));
     }
 
     #[tokio::test]
@@ -510,6 +524,7 @@ mod tests {
         let cookie = sign_in(&env).await;
         let r = send(&env, post_form("/disconnect", "password=wrong", Some(&cookie))).await;
         assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+        assert!(text(r).await.contains("Nothing was changed"));
         assert!(env.fake.lock().unwrap().deleted.is_empty());
         assert!(key_file(&env).exists());
         let r = send(&env, get_page("/", Some(&cookie))).await;

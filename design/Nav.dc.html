@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Family Branch navigation bar</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a:hover{color:#1F5C42}
+</style>
+</helmet>
+<div style="display: flex; align-items: center; gap: 32px; flex-wrap: wrap; padding: 16px 40px; min-height: 72px; box-sizing: border-box; background: #FAF9F5; border-bottom: 1px solid #DDE4DD; font-family: system-ui, -apple-system, sans-serif">
+<a href="Main.dc.html" style="display: flex; align-items: center; gap: 12px; text-decoration: none; color: #1F2A24">
+<svg viewBox="0 0 200 200" width="40" height="40" aria-hidden="true"><rect x="0" y="0" width="200" height="200" rx="44" fill="#2F7D5B"/><path d="M58 100 C 76 48, 150 48, 192 100 C 150 152, 76 152, 58 100 Z" fill="#FAF9F5"/><path d="M18 68 C 44 68, 52 92, 70 97" fill="none" stroke="#FAF9F5" stroke-width="9" stroke-linecap="round"/><path d="M18 132 C 44 132, 52 108, 70 103" fill="none" stroke="#FAF9F5" stroke-width="9" stroke-linecap="round"/><text x="78" y="120" font-size="78" font-weight="700" font-family="system-ui, -apple-system, sans-serif" fill="#174A35">ch</text></svg>
+<span style="font-size: 20px; font-weight: 600">Family Branch</span>
+</a>
+<nav style="display: flex; gap: 4px; flex-wrap: wrap">
+<a href="Main.dc.html" style="{{homeStyle}}">Home</a>
+<a href="Tree.dc.html" style="{{treeStyle}}">Tree</a>
+<a href="Person.dc.html" style="{{peopleStyle}}">People</a>
+<a href="Journal.dc.html" style="{{journalStyle}}">Journal</a>
+</nav>
+<div style="flex: 1 1 0; min-width: 0"></div>
+<input type="search" aria-label="Search people" placeholder="Search people" style="width: 240px; height: 40px; box-sizing: border-box; padding: 0 16px; border: 1px solid #C9D3CB; border-radius: 20px; background: #FFFFFF; font-size: 15px; font-family: inherit; color: #1F2A24">
+<span style="display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 20px; background: #DCE9F7; color: #1F4F85; font-size: 14px; font-weight: 600">ME</span>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"active":{"editor":"enum","default":"home","options":["home","tree","people","journal"]},"$preview":{"width":1440,"height":72}}'>
+class Component extends DCLogic {
+renderVals() {
+const a = this.props.active ?? 'home';
+const base = 'padding: 10px 16px; border-radius: 20px; text-decoration: none; font-size: 16px; font-weight: 500; color: #1F2A24;';
+const on = 'padding: 10px 16px; border-radius: 20px; text-decoration: none; font-size: 16px; font-weight: 600; color: #1F5C42; background: #E1EEE6;';
+return {
+homeStyle: a === 'home' ? on : base,
+treeStyle: a === 'tree' ? on : base,
+peopleStyle: a === 'people' ? on : base,
+journalStyle: a === 'journal' ? on : base
+};
+}
+}
+</script>
+</body>
+</html>

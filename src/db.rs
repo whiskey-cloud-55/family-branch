@@ -137,6 +137,16 @@ fn migrate(c: &Connection) -> rusqlite::Result<()> {
              COMMIT;",
         )?;
     }
+    if version < 3 {
+        // v3: details typed in by the user (manual = 1) survive re-importing the
+        // contact; imported details are replaced by the new card.
+        c.execute_batch(
+            "BEGIN;
+             ALTER TABLE person_field ADD COLUMN manual INTEGER NOT NULL DEFAULT 0;
+             PRAGMA user_version = 3;
+             COMMIT;",
+        )?;
+    }
     Ok(())
 }
 
