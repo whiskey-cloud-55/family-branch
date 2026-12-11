@@ -68,7 +68,7 @@ details.account summary:focus-visible{outline:2px solid #2F6FB0;outline-offset:2
 .day{display:flex;flex-direction:column;justify-content:space-between;aspect-ratio:1;border-radius:10px;padding:5px 7px;text-decoration:none;color:#1F2A24;background:#F3F7F4 center/cover no-repeat;font-size:14px;font-weight:500}
 .day:hover{color:#1F2A24;box-shadow:inset 0 0 0 2px #2F6FB0}.day.has{background-color:#FBE3D2}.day.photo{color:#fff;text-shadow:0 1px 3px #000a}.day.photo:hover{color:#fff}
 .day.today .n{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;margin:-2px 0 0 -4px;border-radius:12px;background:#1F5C42;color:#fff;text-shadow:none}
-.day.sel{box-shadow:inset 0 0 0 3px #2F6FB0}.day .cnt{align-self:flex-end;font-size:11px;font-weight:600;line-height:18px;background:#E07A2F;color:#fff;border-radius:9px;padding:0 6px;text-shadow:none}
+.day.sel{box-shadow:inset 0 0 0 3px #2F6FB0}.day.future{background:transparent;color:#B9C8BE;cursor:default}.day.future:hover{box-shadow:none}.day .cnt{align-self:flex-end;font-size:11px;font-weight:600;line-height:18px;background:#E07A2F;color:#fff;border-radius:9px;padding:0 6px;text-shadow:none}
 .month-list{list-style:none;margin:12px 0 0;padding:12px 0 0;border-top:1px solid #EDF1ED;font-size:14px}.month-list li{padding:3px 0}.month-list .when{margin-right:8px}
 .dayview{flex:999 1 520px;min-width:0;background:#fff;border:1px solid #DDE4DD;border-radius:20px;padding:32px 36px;display:flex;flex-direction:column;gap:8px}
 .dayview .dh{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px}.dayview .dh h2{font-size:32px;margin:0;letter-spacing:-.01em}
@@ -82,7 +82,54 @@ details.account summary:focus-visible{outline:2px solid #2F6FB0;outline-offset:2
 .pick .vid{position:absolute;bottom:8px;right:8px;font-size:11px;background:#1F2A24cc;color:#fff;padding:1px 6px;border-radius:6px}
 .filter{display:flex;align-items:center;gap:8px}.filter select{width:auto;margin:0}
 .jlist{list-style:none;margin:0;padding:0}.jlist li{padding:8px 0;border-bottom:1px solid #EDF1ED}
+.hero{display:flex;flex-wrap:wrap;align-items:center;gap:64px;padding:24px 0 32px}.hero .copy{flex:1 1 480px;min-width:0;display:flex;flex-direction:column;gap:24px;align-items:flex-start}
+.hero h1{font-size:56px;line-height:1.08;letter-spacing:-.02em}.hero .lead{margin:0;font-size:19px;line-height:1.6;color:#4A5750;max-width:520px}.hero .ctas{display:flex;flex-wrap:wrap;gap:12px}
+.eyebrow{padding:6px 14px;border-radius:16px;background:#DCE9F7;color:#1F4F85;font-size:14px;font-weight:600}
+.preview{flex:0 0 440px;max-width:100%;background:#fff;border:1px solid #DDE4DD;border-radius:20px;overflow:hidden}.preview svg{display:block;width:100%;height:auto}
+.ways{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}.way{background:#fff;border:1px solid #DDE4DD;border-radius:16px;padding:28px;display:flex;flex-direction:column;gap:12px;align-items:flex-start}
+.way h3{margin:0;font-size:22px}.way p{margin:0;font-size:16px;line-height:1.6;color:#4A5750}.way a.go{font-weight:600;text-decoration:none;margin-top:auto}
+.way .ico{display:flex;align-items:center;justify-content:center;width:48px;height:48px;border-radius:24px}
+.home-cols{display:flex;flex-wrap:wrap;gap:24px;margin-top:40px}.home-cols .box{flex:1 1 440px;min-width:0;margin-top:0}
+.box-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}.box-head h2{margin:0}
+.hrow{display:flex;align-items:center;gap:14px;padding:12px 0;border-top:1px solid #EDF1ED}.hrow .face{width:44px;height:44px;font-size:14px;margin:0}.hrow .grow{flex:1 1 0;min-width:0}.hrow .grow b{display:block;font-weight:600}
+.hrow .grow a{font-weight:600}.hrow .btn.small{flex:none}.hrow .when{flex:0 0 64px;text-align:center;padding:6px 0;border-radius:12px;background:#FBE3D2;color:#8A3E0C;font-size:14px}
+.empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;padding:32px 24px;border:1.5px dashed #C9D3CB;border-radius:16px;background:#FAF9F5}
+.empty .ico{display:flex;align-items:center;justify-content:center;width:56px;height:56px;border-radius:28px;margin-bottom:4px}.empty h3{margin:0;font-size:20px}.empty p{margin:0;color:#4A5750;max-width:460px}
+.empty .ctas{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin-top:8px}.empty form{margin:0}
+.empty.slim{flex-direction:row;text-align:left;align-items:flex-start;padding:16px 18px;gap:14px;margin:8px 0}.empty.slim .ico{width:40px;height:40px;margin:0;flex:none}.empty.slim h3{font-size:16px}.empty.slim p{font-size:14px}.empty.slim .ctas{justify-content:flex-start;margin-top:4px}
 .panel .who{display:flex;align-items:center;gap:14px}.panel .who .face{width:64px;height:64px;font-size:22px}.panel h2{margin:0}.panel .grp{display:flex;flex-direction:column;gap:6px}.panel .grp>span{font-size:13px;font-weight:600;color:#4A5750}.panel .first{padding-top:12px;border-top:1px solid #EDF1ED}
+@media (max-width:720px){
+body{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
+main,main.narrow{padding:20px 16px 32px}h1{font-size:28px}h2{font-size:20px}
+.box{padding:18px 16px;margin-top:16px;border-radius:14px}td,th{overflow-wrap:anywhere}
+input,select,textarea{padding:12px 14px}
+header.top{gap:12px;padding:10px 16px;min-height:0}
+.brand{font-size:18px}.spacer{flex:1 1 0}
+form.search{order:5;flex:1 0 100%}form.search input{width:100%;height:44px}
+nav.main{position:fixed;left:0;right:0;bottom:0;z-index:20;display:grid;grid-template-columns:repeat(4,1fr);gap:0;padding:6px 8px calc(6px + env(safe-area-inset-bottom));background:#FAF9F5;border-top:1px solid #DDE4DD}
+nav.main a{text-align:center;padding:12px 0;border-radius:14px;font-size:15px}
+.menu{min-width:0;width:min(280px,calc(100vw - 32px))}.menu a,.menu button{padding:12px 16px}
+form.inline button{min-height:44px;white-space:nowrap}.btn.small{min-height:44px}
+.tree-head{flex-direction:column;align-items:stretch;gap:12px}.toggle{width:100%}.toggle a{flex:1;justify-content:center;padding:0 6px;font-size:14px;white-space:nowrap}.legend{gap:12px}
+.tree-row{gap:16px}.tree-wrap{flex:1 1 100%;-webkit-overflow-scrolling:touch}
+.panel{flex:1 1 100%;max-width:none;min-width:0;padding:18px 16px}
+.jrow{gap:16px}.cal{flex:1 1 100%;max-width:none;min-width:0;padding:14px 10px 8px}
+.cal td{padding:2px}.day{padding:3px 4px;font-size:13px;border-radius:8px}.day .cnt{font-size:10px;padding:0 5px}
+.dayview{flex:1 1 100%;padding:20px 16px;border-radius:16px}.dayview .dh h2{font-size:24px}.entry h3{font-size:20px}
+.story p{font-size:16px}
+.photos{grid-template-columns:repeat(auto-fill,minmax(110px,1fr))}.pick{grid-template-columns:repeat(auto-fill,minmax(96px,1fr))}
+.faces{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.facepick button{width:100%;padding:10px 4px}
+#details table,#details tbody,section[id^="p-"] table,section[id^="p-"] tbody{display:block}
+#details tr,section[id^="p-"] tr{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;padding:10px 0;border-bottom:1px solid #EDF1ED}
+#details td,section[id^="p-"] td{padding:0;border:0}
+#details td:first-child,section[id^="p-"] td:first-child{flex:1 1 0;font-weight:600;color:#4A5750;font-size:14px}
+#details td:nth-child(2),section[id^="p-"] td:nth-child(2){order:3;flex:1 1 100%}
+.hero{gap:24px;padding:8px 0 16px}.hero h1{font-size:34px}.hero .lead{font-size:17px}.hero .ctas{width:100%}.hero .ctas .btn{flex:1 1 100%}.preview{display:none}
+.ways{grid-template-columns:1fr;gap:16px}.way{padding:20px}.home-cols{margin-top:24px;gap:16px}.home-cols .box{flex-basis:100%}
+.empty{padding:24px 16px}.empty .ctas{flex-direction:column;align-self:stretch}.empty .ctas .btn,.empty .ctas button{width:100%}.empty.slim{padding:14px}.empty.slim .ctas{flex-direction:row;align-self:flex-start}.empty.slim .ctas .btn,.empty.slim .ctas button{width:auto}
+.person-title{flex-wrap:wrap}.person-title .face{width:52px;height:52px;font-size:18px}
+details.add form{max-width:none}.rel-add select{width:100%;margin:6px 0}.rel-add button{margin-left:0}
+}
 </style></head><body>"#;
 
 /// Closes the account menu on an outside click or Escape. The menu works without it.
@@ -101,7 +148,7 @@ pub struct AccountMenu<'a> {
     pub face: Option<String>,
 }
 
-/// The top bar. `active`: "tree", "people", "journal" or "" (none).
+/// The top bar. `active`: "home", "tree", "people", "journal" or "" (none).
 fn top(menu: Option<&AccountMenu>, active: &str) -> String {
     let brand = format!(r#"<a class="brand" href="/">{LOGO}<span>Family Branch</span></a>"#);
     let Some(m) = menu else {
@@ -115,7 +162,7 @@ fn top(menu: Option<&AccountMenu>, active: &str) -> String {
     let status = if m.connected { "Connected to Immich" } else { "Not connected to Immich" };
     format!(
         r#"<header class="top">{brand}
-<nav class="main"><a href="/"{tree}>Tree</a><a href="/people"{people}>People</a><a href="/journal"{journal}>Journal</a></nav>
+<nav class="main"><a href="/"{home}>Home</a><a href="/tree"{tree}>Tree</a><a href="/people"{people}>People</a><a href="/journal"{journal}>Journal</a></nav>
 <span class="spacer"></span>
 <form class="search" method="get" action="/people" role="search"><input type="search" name="q" aria-label="Search people" placeholder="Search people"></form>
 <details class="account"><summary aria-label="Account menu for {name}" title="{name}">{avatar}</summary>
@@ -126,6 +173,7 @@ fn top(menu: Option<&AccountMenu>, active: &str) -> String {
 <form method="post" action="/logout"><button type="submit">Sign out</button></form>
 <a href="/disconnect">Disconnect from Immich…</a>
 </div></details></header>{script}"#,
+        home = on("home"),
         tree = on("tree"),
         people = on("people"),
         journal = on("journal"),
@@ -255,7 +303,7 @@ fn tree_card(p: &PersonView, relation: &str, href: &str, selected: bool, style: 
 fn name_chips(ids: &[String], by_id: &HashMap<String, &PersonView>, gens: usize) -> String {
     ids.iter()
         .filter_map(|id| by_id.get(id))
-        .map(|p| format!(r#"<a class="chip" href="/?p={}&amp;g={gens}">{}</a>"#, esc(&p.id), esc(&p.display_name)))
+        .map(|p| format!(r#"<a class="chip" href="/tree?p={}&amp;g={gens}">{}</a>"#, esc(&p.id), esc(&p.display_name)))
         .collect()
 }
 
@@ -269,7 +317,202 @@ pub struct TreeView<'a> {
     pub gens: usize,
 }
 
-/// The home page: the family tree with a panel for the selected person.
+/// Which colour an empty state's icon sits on.
+#[derive(Clone, Copy)]
+enum Tone {
+    Green,
+    Blue,
+    Orange,
+}
+
+/// An empty state: a dashed card with an icon, a title, one line of help and optional buttons.
+/// `slim` is the small left-aligned form for use inside a card. `title`, `body` and `ctas` are
+/// HTML: escape anything from outside before passing it in.
+fn empty(slim: bool, tone: Tone, title: &str, body: &str, ctas: &str) -> String {
+    let (icon, bg) = match tone {
+        Tone::Green => (ICON_TREE, "#E1EEE6"),
+        Tone::Blue => (ICON_PERSON, "#DCE9F7"),
+        Tone::Orange => (ICON_BOOK, "#FBE3D2"),
+    };
+    format!(
+        r#"<div class="empty{slim}"><span class="ico" style="background:{bg}">{icon}</span><div><h3>{title}</h3><p>{body}</p>{ctas}</div></div>"#,
+        slim = if slim { " slim" } else { "" },
+        ctas = if ctas.is_empty() { String::new() } else { format!(r#"<div class="ctas">{ctas}</div>"#) },
+    )
+}
+
+/// A named Immich face that no one is linked to, with the same name as a person who has no face yet.
+pub struct FaceSuggestion<'a> {
+    pub person: &'a PersonView,
+    pub face: &'a ImmichPerson,
+}
+
+/// Faces to review: suggestions by exact (case-insensitive) name, plus how many other visible,
+/// unlinked faces are left (unnamed ones, or names that match nobody).
+pub fn face_suggestions<'a>(people: &'a [PersonView], faces: &'a [ImmichPerson]) -> (Vec<FaceSuggestion<'a>>, usize) {
+    let linked: HashSet<&str> = people.iter().filter_map(|p| p.immich_person_id.as_deref()).collect();
+    let mut taken: HashSet<&str> = HashSet::new();
+    let mut suggestions = Vec::new();
+    let mut open = 0;
+    for f in faces.iter().filter(|f| !f.is_hidden && !linked.contains(f.id.as_str())) {
+        let name = f.name.trim().to_lowercase();
+        let hit = if name.is_empty() {
+            None
+        } else {
+            people.iter().find(|p| {
+                p.immich_person_id.is_none() && !taken.contains(p.id.as_str()) && p.display_name.trim().to_lowercase() == name
+            })
+        };
+        match hit {
+            Some(person) => {
+                taken.insert(person.id.as_str());
+                suggestions.push(FaceSuggestion { person, face: f });
+            }
+            None => open += 1,
+        }
+    }
+    (suggestions, open)
+}
+
+/// A living person's next birthday.
+pub struct Upcoming<'a> {
+    pub person: &'a PersonView,
+    pub month: u32,
+    pub day: u32,
+    /// Days from today (0 = today).
+    pub days: i64,
+    /// The age they turn, when the birth year is known.
+    pub turning: Option<i64>,
+}
+
+/// Birthdays of living people within `within` days of `today`, soonest first.
+pub fn upcoming_birthdays<'a>(people: &'a [PersonView], today: (i64, u32, u32), within: i64) -> Vec<Upcoming<'a>> {
+    let now = tree::days_from_civil(today.0, today.1, today.2);
+    let mut out: Vec<Upcoming> = people
+        .iter()
+        .filter(|p| field_value(p, "death").is_none())
+        .filter_map(|p| {
+            let raw = field_value(p, "birthday")?;
+            let (month, day) = tree::month_day(raw)?;
+            let days = tree::days_until(today, (month, day));
+            if days > within {
+                return None;
+            }
+            let next_year = tree::civil_from_days(now + days).0;
+            let turning = tree::year(raw)
+                .and_then(|y| y.parse::<i64>().ok())
+                .map(|b| next_year - b)
+                .filter(|t| *t > 0);
+            Some(Upcoming { person: p, month, day, days, turning })
+        })
+        .collect();
+    out.sort_by(|a, b| a.days.cmp(&b.days).then_with(|| a.person.display_name.cmp(&b.person.display_name)));
+    out
+}
+
+/// What the home page shows beyond its static copy.
+pub struct HomeView<'a> {
+    pub suggestions: Vec<FaceSuggestion<'a>>,
+    /// Other visible Immich faces nobody is linked to yet.
+    pub open_faces: usize,
+    /// Set when Immich couldn't be asked.
+    pub faces_error: Option<String>,
+    pub upcoming: Vec<Upcoming<'a>>,
+}
+
+const HERO_PREVIEW: &str = r##"<svg viewBox="0 0 440 300" role="img" aria-label="A small family tree preview: two grandparents, one parent and three children"><g stroke="#B9C8BE" stroke-width="2" fill="none"><path d="M120 86V110H320V86M220 110V160M220 186V206M120 224V206H320V224"/></g><g stroke-width="2"><circle cx="120" cy="60" r="26" fill="#CFE6DA" stroke="#CFE6DA"/><circle cx="320" cy="60" r="26" fill="#FBE3D2" stroke="#FBE3D2"/><circle cx="220" cy="160" r="26" fill="#DCE9F7" stroke="#2F6FB0"/><circle cx="120" cy="250" r="26" fill="#CFE6DA" stroke="#CFE6DA"/><circle cx="220" cy="250" r="26" fill="#FBE3D2" stroke="#FBE3D2"/><circle cx="320" cy="250" r="26" fill="#DCE9F7" stroke="#DCE9F7"/></g></svg>"##;
+
+const ICON_TREE: &str = r##"<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#1F5C42" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 7.5V13M12 13L5 16.5M12 13L19 16.5"/></svg>"##;
+const ICON_PERSON: &str = r##"<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#1F4F85" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-3.9 3.1-6.5 7-6.5s7 2.6 7 6.5"/></svg>"##;
+const ICON_CAL: &str = r##"<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#8A3E0C" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>"##;
+const ICON_BOOK: &str = r##"<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#8A3E0C" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4z"/><path d="M9 9h6M9 13h6"/></svg>"##;
+
+/// Home: what Family Branch is, three ways in, faces to review and birthdays coming up.
+pub fn home_page(menu: &AccountMenu, v: &HomeView) -> String {
+    const SHOWN: usize = 5;
+    let mut faces = String::new();
+    for sug in v.suggestions.iter().take(SHOWN) {
+        faces.push_str(&format!(
+            r#"<div class="hrow"><img class="face" src="/immich/people/{fid}/thumbnail" alt="" loading="lazy"><div class="grow"><b>{name}</b><span class="muted">Same name as someone in your people</span></div><a class="btn small outline" href="/people/{pid}#immich" aria-label="Review the match for {name}">Review</a></div>"#,
+            fid = esc(&sug.face.id),
+            pid = esc(&sug.person.id),
+            name = esc(&sug.person.display_name),
+        ));
+    }
+    let more = v.suggestions.len().saturating_sub(SHOWN);
+    if more > 0 {
+        faces.push_str(&format!(r#"<p class="muted"><a href="/people">{more} more suggested {}</a></p>"#, if more == 1 { "match" } else { "matches" }));
+    }
+    if let Some(e) = &v.faces_error {
+        faces.push_str(&format!(r#"<p class="muted">{}</p>"#, esc(e)));
+    } else {
+        if v.suggestions.is_empty() {
+            faces.push_str(&empty(true, Tone::Blue, "No suggested matches", "A face shows up here when its name in Immich matches someone in your people who has no face yet.", ""));
+        }
+        if v.open_faces > 0 {
+            faces.push_str(&format!(
+                r#"<p class="muted">{} other {} in Immich {} linked to anyone yet. Open a person to link theirs.</p>"#,
+                v.open_faces,
+                if v.open_faces == 1 { "face" } else { "faces" },
+                if v.open_faces == 1 { "isn't" } else { "aren't" },
+            ));
+        }
+    }
+
+    let mut coming = String::new();
+    for u in v.upcoming.iter().take(8) {
+        let mut sub = String::from("Birthday");
+        if let Some(t) = u.turning {
+            sub.push_str(&format!(" · turns {t}"));
+        }
+        sub.push_str(match u.days {
+            0 => " · today",
+            1 => " · tomorrow",
+            _ => "",
+        });
+        coming.push_str(&format!(
+            r#"<div class="hrow"><span class="when">{} {:02}</span><div class="grow"><a href="/people/{}">{}</a><span class="muted" style="display:block">{}</span></div></div>"#,
+            tree::month_name(u.month),
+            u.day,
+            esc(&u.person.id),
+            esc(&u.person.display_name),
+            esc(&sub),
+        ));
+    }
+    if coming.is_empty() {
+        coming.push_str(&empty(true, Tone::Orange, "No birthdays in the next 60 days", "Add a birthday on a person's page and it shows up here.", ""));
+    }
+
+    format!(
+        r#"{head}{top}<main>
+<section class="hero"><div class="copy">
+<span class="eyebrow">Built on your Immich library</span>
+<h1>Your family, rooted in your photos.</h1>
+<p class="lead">Bring in your contacts, match them to the faces Immich already knows, and watch the family tree build itself. Every person gets a page with their photos, their stories and how they connect.</p>
+<div class="ctas"><a class="btn" href="/tree">Open the family tree</a><a class="btn outline" href="/people#add-people">Import contacts</a></div>
+</div><div class="preview">{preview}</div></section>
+<h2 style="font-size:32px;letter-spacing:-.01em;margin:16px 0 24px">Three ways in</h2>
+<div class="ways">
+<div class="way"><span class="ico" style="background:#E1EEE6">{ic_tree}</span><h3>The family tree</h3><p>See every generation at a glance. Add a parent, partner or child and the tree redraws itself.</p><a class="go" href="/tree" style="color:#1F5C42">Open the tree</a></div>
+<div class="way"><span class="ico" style="background:#DCE9F7">{ic_person}</span><h3>People and photos</h3><p>Contacts and faces meet on one page per person, with their photos pulled straight from Immich.</p><a class="go" href="/people" style="color:#1F4F85">Meet the family</a></div>
+<div class="way"><span class="ico" style="background:#FBE3D2">{ic_book}</span><h3>The family journal</h3><p>Write down the stories. Tag the people in them, and each entry shows up on their page.</p><a class="go" href="/journal" style="color:#8A3E0C">Read the journal</a></div>
+</div>
+<div class="home-cols">
+<section class="box"><div class="box-head"><h2>Faces to review</h2><span class="chip blue" style="margin:0">From Immich</span></div>{faces}</section>
+<section class="box"><div class="box-head"><h2>Coming up</h2><span class="chip" style="margin:0">Next 60 days</span></div>{coming}</section>
+</div>
+{foot}"#,
+        head = HEAD,
+        top = top(Some(menu), "home"),
+        preview = HERO_PREVIEW,
+        ic_tree = ICON_TREE,
+        ic_person = ICON_PERSON,
+        ic_book = ICON_BOOK,
+        foot = FOOT,
+    )
+}
+
+/// The family tree page, with a panel for the selected person.
 pub fn tree_page(menu: &AccountMenu, v: &TreeView) -> String {
     let today = tree::today();
     let relation_of: HashMap<&str, &str> = v
@@ -288,7 +531,7 @@ pub fn tree_page(menu: &AccountMenu, v: &TreeView) -> String {
     }
     for c in &v.layout.cards {
         let Some(p) = v.by_id.get(&c.person_id) else { continue };
-        let href = format!("/?p={}&g={}", p.id, v.gens);
+        let href = format!("/tree?p={}&g={}", p.id, v.gens);
         let style = format!("left:{}px;top:{}px", c.x, c.y);
         canvas.push_str(&tree_card(p, relation_of.get(p.id.as_str()).copied().unwrap_or(""), &href, p.id == v.selected, &style));
         if let Some(b) = birthday_soon(p, today) {
@@ -304,16 +547,34 @@ pub fn tree_page(menu: &AccountMenu, v: &TreeView) -> String {
         .iter()
         .map(|n| {
             format!(
-                r#"<a href="/?p={p}&amp;g={n}"{on}>{n} generations</a>"#,
+                r#"<a href="/tree?p={p}&amp;g={n}"{on}>{n} generations</a>"#,
                 p = esc(&v.selected),
                 on = if *n == v.gens { r#" class="on" aria-current="true""# } else { "" },
             )
         })
         .collect();
-    let hint = if v.rels.is_empty() {
-        r#"<p class="notice">Your tree starts with you. Open someone on the <a href="/people">People</a> page and add how they're related, for example “Sam is the child of you”. Link each person to their face in Immich there too.</p>"#
+    let hint = if !v.rels.is_empty() {
+        String::new()
+    } else if v.by_id.len() > 1 {
+        let n = v.by_id.len() - 1;
+        empty(
+            false,
+            Tone::Green,
+            "Your tree starts with you",
+            &format!(
+                "You have {n} {} but none are connected yet. Open someone and add how they're related, for example “Sam is the child of you”.",
+                if n == 1 { "person" } else { "people" }
+            ),
+            r#"<a class="btn" href="/people">Choose someone</a>"#,
+        )
     } else {
-        ""
+        empty(
+            false,
+            Tone::Green,
+            "Your tree starts with you",
+            "Add the people in your family, then say how each one is related to you. The tree draws itself as you go.",
+            r#"<a class="btn" href="/people#add-people">Add people</a>"#,
+        )
     };
 
     // Side panel for the selected person.
@@ -402,6 +663,7 @@ pub fn tree_page(menu: &AccountMenu, v: &TreeView) -> String {
 {hint}
 <div class="tree-row"><div class="tree-wrap"><div class="canvas" style="width:{w}px;height:{h}px">{canvas}</div></div>{panel}</div>
 {unconnected}
+<script>(function(){{var c=document.querySelector('.tcard.sel'),w=document.querySelector('.tree-wrap');if(c&&w){{w.scrollLeft=Math.max(0,c.offsetLeft+c.offsetWidth/2-w.clientWidth/2);}}}})();</script>
 {foot}"#,
         head = HEAD,
         top = top(Some(menu), "tree"),
@@ -465,10 +727,21 @@ pub fn people(
 
     let mut people_html = String::new();
     if list.is_empty() {
-        people_html.push_str(if q.is_empty() {
-            "<p class=\"muted\">No people yet. Import contacts above.</p>"
+        let shown = query.trim();
+        people_html.push_str(&if q.is_empty() {
+            empty(true, Tone::Blue, "No people yet", "Import contacts above, or add someone by hand.", "")
         } else {
-            "<p class=\"muted\">No one matches that name.</p>"
+            empty(
+                true,
+                Tone::Blue,
+                &format!("No one matches “{}”", esc(shown)),
+                "Check the spelling, or add them as someone new.",
+                &format!(
+                    r#"<form method="post" action="/people/new"><input type="hidden" name="name" value="{}"><button class="small" type="submit">Add “{}”</button></form>"#,
+                    esc(shown),
+                    esc(shown),
+                ),
+            )
         });
     }
     for p in &list {
@@ -483,7 +756,7 @@ pub fn people(
     }
     format!(
         r#"{head}{top}<main class="narrow"><h1>People</h1>{notice}{search}
-<section class="box"><h2>Add people</h2>
+<section class="box" id="add-people"><h2>Add people</h2>
 <form method="post" action="/import" enctype="multipart/form-data">
 <label>Import contacts (vCard .vcf from Contacts: File → Export → Export vCard)
 <input type="file" name="file" accept=".vcf,text/vcard,text/x-vcard" multiple required></label>
@@ -708,7 +981,7 @@ of <select name="other" aria-label="person">{options}</select>
     };
 
     format!(
-        r#"{head}{top}<main class="narrow"><h1 class="person-title" style="display:flex;align-items:center">{face} {name}{you}</h1>{notice}
+        r#"{head}{top}<main class="narrow"><h1 class="person-title" style="display:flex;align-items:center">{face} {name}{you}</h1>{claim}{notice}
 <section class="box" id="relationships"><h2>Relationships</h2><table>{rel_rows}</table>{add_form}</section>
 {journal_block}
 <section class="box" id="immich"><h2>Face in Immich</h2>{current}{picker}</section>
@@ -718,6 +991,14 @@ of <select name="other" aria-label="person">{options}</select>
         top = top(Some(menu), "people"),
         face = face(p, "face"),
         you = if p.is_self { r#" <span class="muted">(you)</span>"# } else { "" },
+        claim = if p.is_self {
+            String::new()
+        } else {
+            format!(
+                r#"<form class="inline" method="post" action="/people/{id}/me" style="display:block;margin-top:12px"><button type="submit" title="Centre your tree and journal on {name}">This is me</button></form>"#,
+                id = esc(&p.id)
+            )
+        },
         fields = field_rows(p, true),
         add = add_field_form(&p.id, "person"),
         foot = FOOT,
@@ -823,6 +1104,12 @@ pub fn journal_page(menu: &AccountMenu, v: &JournalView) -> String {
             if date == v.selected {
                 class.push_str(" sel");
             }
+            // Days that haven't happened yet: nothing to write about (unless a
+            // hand-edited file put something there).
+            if date > v.today && count == 0 {
+                grid.push_str(&format!(r#"<td><span class="day future" aria-disabled="true"><span class="n">{day}</span></span></td>"#));
+                continue;
+            }
             let style = photo
                 .map(|id| format!(r#" style="background-image:linear-gradient(#0003,#0003),url('/immich/assets/{}/thumbnail')""#, esc(id)))
                 .unwrap_or_default();
@@ -910,7 +1197,29 @@ pub fn journal_page(menu: &AccountMenu, v: &JournalView) -> String {
         ));
     }
     if day_entries.is_empty() {
-        day_entries = r#"<p class="muted">Nothing written for this day yet.</p>"#.to_string();
+        let first = format!(r#"<a class="btn orange" href="{}">{{}}</a>"#, esc(&new_href));
+        day_entries = if v.entries.is_empty() {
+            match v.only {
+                Some(p) => empty(
+                    false,
+                    Tone::Orange,
+                    &format!("No stories about {} yet", esc(&p.display_name)),
+                    "Write one and it shows up on their page and here.",
+                    &first.replace("{}", "New entry"),
+                ),
+                None => empty(
+                    false,
+                    Tone::Orange,
+                    "Your family journal is empty",
+                    "Write down the stories: a first word, a trip, a recipe. Tag the people in them and each entry shows up on their page.",
+                    &first.replace("{}", "Write the first story"),
+                ),
+            }
+        } else if v.selected > v.today {
+            String::new()
+        } else {
+            empty(true, Tone::Orange, "Nothing written for this day", "Stories you write for this day show up here and on each person's page.", "")
+        };
     }
 
     // Whose journal.
@@ -937,7 +1246,7 @@ pub fn journal_page(menu: &AccountMenu, v: &JournalView) -> String {
 <div class="jrow">
 <section class="cal" aria-label="Calendar"><div class="cal-head"><a href="{prev}" aria-label="Previous month">‹</a><h2>{mname}</h2><a href="{next}" aria-label="Next month">›</a></div>
 {grid}{month_list}<p style="margin:8px 0 0"><a href="{todayh}" class="muted">Go to today</a></p></section>
-<section class="dayview" aria-live="polite"><div class="dh"><div><span class="when">{wday}</span><h2>{long}</h2></div><a class="btn orange" href="{new}">New entry</a></div>
+<section class="dayview" aria-live="polite"><div class="dh"><div><span class="when">{wday}</span><h2>{long}</h2></div>{new_btn}</div>
 {day_entries}</section>
 </div>
 {foot}"#,
@@ -952,7 +1261,11 @@ pub fn journal_page(menu: &AccountMenu, v: &JournalView) -> String {
         todayh = esc(&day_href(&v.today, only)),
         wday = journal::weekday_name(&v.selected),
         long = esc(&journal::long_date(&v.selected)),
-        new = esc(&new_href),
+        new_btn = if v.selected > v.today {
+            r#"<span class="muted">This day hasn't happened yet.</span>"#.to_string()
+        } else {
+            format!(r#"<a class="btn orange" href="{}">New entry</a>"#, esc(&new_href))
+        },
         foot = FOOT,
     )
 }
@@ -1066,7 +1379,7 @@ pub fn entry_form(menu: &AccountMenu, f: &EntryForm) -> String {
 <h1>{heading}</h1>{err}
 <form method="post" action="{action}" style="margin-top:20px">
 <label>Who is it about<select name="person">{options}</select></label>
-<label>Day<input type="date" name="date" required value="{date}"></label>
+<label>Day<input type="date" name="date" required max="{max}" value="{date}"></label>
 <label>Title<input name="title" maxlength="200" value="{title}" placeholder="Optional"></label>
 <label>Story<textarea name="story" rows="10" placeholder="What happened?">{story}</textarea></label>
 <h3>Photos from Immich</h3><p class="muted">Tick the photos this story is about. Photos come from the day above; change the day and save to see that day's photos here.</p>
@@ -1078,6 +1391,7 @@ pub fn entry_form(menu: &AccountMenu, f: &EntryForm) -> String {
         top = top(Some(menu), "journal"),
         err = error_block(f.error),
         date = esc(&d.date),
+        max = journal::today(),
         title = esc(&d.title),
         story = esc(&d.story),
         foot = FOOT,
@@ -1093,5 +1407,75 @@ mod tests {
         assert_eq!(esc(r#"<a href="x">'&'</a>"#), "&lt;a href=&quot;x&quot;&gt;&#39;&amp;&#39;&lt;/a&gt;");
         let page = login(Some("<script>"), "\"><script>");
         assert!(!page.contains("<script>"));
+    }
+
+    fn person(id: &str, name: &str, face: Option<&str>, fields: &[(&str, &str)]) -> PersonView {
+        PersonView {
+            id: id.into(),
+            display_name: name.into(),
+            immich_person_id: face.map(String::from),
+            is_self: false,
+            fields: fields
+                .iter()
+                .enumerate()
+                .map(|(i, (k, v))| people::FieldView {
+                    id: i,
+                    kind: (*k).into(),
+                    label: (*k).into(),
+                    value: (*v).into(),
+                    private_here: false,
+                    private_everywhere: false,
+                    manual: false,
+                })
+                .collect(),
+        }
+    }
+
+    fn face(id: &str, name: &str, hidden: bool) -> ImmichPerson {
+        ImmichPerson { id: id.into(), name: name.into(), is_hidden: hidden }
+    }
+
+    #[test]
+    fn suggests_faces_by_name_and_counts_the_rest() {
+        let people = vec![
+            person("p1", "Avery Example", None, &[]),
+            person("p2", "Robin Sample", Some("f-robin"), &[]),
+            person("p3", "Sam Nobody", None, &[]),
+        ];
+        let faces = vec![
+            face("f-avery", " avery EXAMPLE ", false), // matches p1, ignoring case and spaces
+            face("f-robin", "Robin Sample", false),    // already linked
+            face("f-unnamed", "", false),              // open
+            face("f-stranger", "Someone Else", false), // open
+            face("f-hidden", "Sam Nobody", true),      // hidden faces are ignored
+        ];
+        let (sug, open) = face_suggestions(&people, &faces);
+        assert_eq!(sug.len(), 1);
+        assert_eq!((sug[0].person.id.as_str(), sug[0].face.id.as_str()), ("p1", "f-avery"));
+        assert_eq!(open, 2);
+        // Two faces with one name suggest the person once.
+        let twice = vec![face("a", "Avery Example", false), face("b", "Avery Example", false)];
+        let (sug, open) = face_suggestions(&people, &twice);
+        assert_eq!((sug.len(), open), (1, 1));
+    }
+
+    #[test]
+    fn lists_birthdays_in_the_window_soonest_first() {
+        let today = (2026, 12, 11);
+        let people = vec![
+            person("a", "Theo", None, &[("birthday", "2010-12-18")]),
+            person("b", "Rosa", None, &[("birthday", "1950-01-20")]),
+            person("c", "Far Away", None, &[("birthday", "1980-06-01")]),
+            person("d", "Late Gran", None, &[("birthday", "1930-12-12"), ("death", "2010-01-01")]),
+            person("e", "Today Kid", None, &[("birthday", "--12-11")]),
+            person("f", "No Birthday", None, &[]),
+        ];
+        let up = upcoming_birthdays(&people, today, 60);
+        let names: Vec<&str> = up.iter().map(|u| u.person.display_name.as_str()).collect();
+        assert_eq!(names, ["Today Kid", "Theo", "Rosa"]);
+        assert_eq!((up[0].days, up[0].turning), (0, None));
+        assert_eq!((up[1].month, up[1].day, up[1].turning), (12, 18, Some(16)));
+        // Rosa's next birthday is in January 2027.
+        assert_eq!(up[2].turning, Some(77));
     }
 }

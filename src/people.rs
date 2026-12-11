@@ -305,6 +305,64 @@ pub fn ensure_self(st: &Store, owner: &str, name: &str) -> Result<String> {
     Ok(id)
 }
 
+/// What `set_self` did.
+#[derive(Debug, PartialEq)]
+pub enum SelfChange {
+    /// No such person.
+    Unknown,
+    /// They were already you.
+    Already,
+    /// Now you. `removed_placeholder`: the empty "you" made at first sign-in was removed.
+    Claimed { removed_placeholder: bool },
+}
+
+/// "This is me": make `person` the owner's own person, the root of their tree.
+/// The previous one stays as an ordinary person, unless it's the empty
+/// placeholder created at first sign-in (no details, links, notes, relationships
+/// or journal), which is removed so you don't appear twice.
+pub fn set_self(st: &Store, owner: &str, person: &str) -> Result<SelfChange> {
+    let _w = st.lock();
+    let mut fam = st.load(owner)?;
+    if !fam.people.contains_key(person) {
+        return Ok(SelfChange::Unknown);
+    }
+    let previous = self_id(&fam);
+    if previous.as_deref() == Some(person) && fam.people[person].me {
+        return Ok(SelfChange::Already);
+    }
+    let others: Vec<String> = fam.people.iter().filter(|(id, d)| d.me && id.as_str() != person).map(|(id, _)| id.clone()).collect();
+    for id in &others {
+        let d = fam.people.get_mut(id).expect("listed");
+        d.me = false;
+        st.save_person(owner, id, d)?;
+    }
+    let d = fam.people.get_mut(person).expect("checked");
+    d.me = true;
+    st.save_person(owner, person, d)?;
+    fam.tree.root = Some(person.to_string());
+    st.save_tree(owner, &fam.tree)?;
+
+    let mut removed_placeholder = false;
+    if let Some(old) = previous.filter(|o| o != person) {
+        let d = &fam.people[&old];
+        let mentioned = fam.people.values().any(|o| o.parents.contains(&old) || o.partners.contains(&old) || o.siblings.contains(&old));
+        let empty = d.immich_person_id.is_none()
+            && d.source.is_none()
+            && d.details.is_empty()
+            && d.notes.trim().is_empty()
+            && d.parents.is_empty()
+            && d.partners.is_empty()
+            && d.siblings.is_empty()
+            && !mentioned
+            && st.load_journal(owner, &old)?.is_empty();
+        if empty {
+            st.delete_person_folder(owner, &old)?;
+            removed_placeholder = true;
+        }
+    }
+    Ok(SelfChange::Claimed { removed_placeholder })
+}
+
 /// Add a person by hand (no contact card). Returns None for an empty or overlong name.
 pub fn add_person(st: &Store, owner: &str, name: &str) -> Result<Option<String>> {
     let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -956,5 +1014,28 @@ BDAY:2019-04-01\r\nTEL;type=CELL:+1 555 010 0001\r\nEMAIL;type=HOME:avery@exampl
         assert_eq!(fam.people[&a.id].notes, "Loves trains.\n");
         assert_eq!(relationships(&st, TIM).unwrap().len(), 1);
         assert_eq!(st.get_entry(TIM, &a.id, &entry).unwrap(), Some(story), "journal moves with the person");
+    }
+
+    #[test]
+    fn claiming_me_moves_the_root_and_drops_an_empty_placeholder() {
+        let st = setup("claim");
+        let placeholder = ensure_self(&st, TIM, "Tim").unwrap();
+        import_cards(&st, TIM, &crate::vcard::parse(CARD)).unwrap();
+        let a = avery(&st, TIM);
+        assert_eq!(set_self(&st, TIM, "nobody").unwrap(), SelfChange::Unknown);
+        assert_eq!(set_self(&st, TIM, &a.id).unwrap(), SelfChange::Claimed { removed_placeholder: true });
+        assert_eq!(ensure_self(&st, TIM, "Tim").unwrap(), a.id, "no new placeholder");
+        let list = list_people(&st, TIM).unwrap();
+        assert_eq!(list.len(), 1);
+        assert!(list[0].is_self);
+        assert!(get_person(&st, TIM, &placeholder).unwrap().is_none());
+        assert_eq!(set_self(&st, TIM, &a.id).unwrap(), SelfChange::Already);
+
+        // Someone with anything in their file stays, as an ordinary person.
+        let other = add_person(&st, TIM, "Blake Example").unwrap().unwrap();
+        assert_eq!(set_self(&st, TIM, &other).unwrap(), SelfChange::Claimed { removed_placeholder: false });
+        let list = list_people(&st, TIM).unwrap();
+        assert_eq!(list.len(), 2);
+        assert_eq!(list.iter().filter(|p| p.is_self).map(|p| p.id.as_str()).collect::<Vec<_>>(), [other.as_str()]);
     }
 }

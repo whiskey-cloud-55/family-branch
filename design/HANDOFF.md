@@ -36,6 +36,26 @@ Logo: green tile with a cream leaf, two branches feeding into a dark green "ch".
 - Faces to review: Immich unnamed or unlinked people, plus suggested contact matches.
 - Upcoming: derived from birth dates and partnership dates.
 
+## Phone layout (built 2026-12-11, `src/pages.rs`, one `@media (max-width:720px)` block)
+
+- Top bar: logo + account avatar on one row, full-width search below. Not sticky.
+- Nav moves to a fixed bottom tab bar (Tree / People / Journal), 3 equal columns, safe-area aware. Active tab keeps the pale green pill. Body gets bottom padding to clear it.
+- Page padding 16, h1 28, cards radius 14 with 16 padding. Inputs stay 16px+ so iOS doesn't zoom on focus.
+- Tree: the generation toggle fills the width; the tree canvas scrolls sideways inside its card; the side panel drops below at full width.
+- Journal: calendar and day view stack full width; calendar cells shrink, photo grids use 110px tiles.
+- Person and People pages: detail rows stack (label + action on one line, value below); the Immich face picker is a 3-column grid.
+- Tap targets: inline buttons and small buttons are 44px tall.
+- Checked at 375px with no horizontal overflow: Tree (home), Journal calendar and day view, New entry form, Person, People (import, privacy list, per-person cards), Disconnect, Sign in, and the open account menu. Not checked: the Immich photo picker on a day that has photos, the edit-entry page, and real devices. 
+
+## Home (built 2026-12-11, `home_page` in `src/pages.rs`)
+
+- `/` is now Home; the family tree moved to `/tree`. Nav is Home / Tree / People / Journal (four equal tabs in the phone bottom bar).
+- Follows `Main.dc.html`: hero with the tree CTA and "Import contacts" (goes to `/people#add-people`), "Three ways in" cards, "Faces to review", "Coming up". The hero preview is a decorative SVG with no letters and no sample names. On phones the preview is hidden and the CTAs stack full width.
+- Faces to review: a visible Immich face nobody is linked to whose name matches (case-insensitive) a person with no face. The button, Review, opens that person's face picker (`/people/{id}#immich`), so nothing links without a click there. Shows up to 5, then a count of other unlinked faces. Unnamed faces are only counted, because naming happens in Immich, not here.
+- Coming up: birthdays of living people in the next 60 days, up to 8, with "turns N" when the birth year is known.
+- Not built: anniversaries (relationships have no dates yet), so "Coming up" is birthdays only.
+- Verified only as a static render of the real markup and CSS at 1280px and 375px with sample data. The Rust was not compiled or tested in this session (no toolchain, Docker blocked): run `cargo test` before deploying.
+
 ## Not designed yet
 
-Photos page, contacts import flow, add-relative flow, empty states, phone layout.
+Photos page, contacts import flow, add-relative flow, empty states.

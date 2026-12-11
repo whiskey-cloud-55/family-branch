@@ -43,12 +43,32 @@ pub fn get(st: &Store, owner: &str, person: &str, id: &str) -> Result<Option<Ent
     }))
 }
 
+/// Why a form couldn't be saved.
+#[derive(Debug, PartialEq)]
+pub enum Invalid {
+    NoDate,
+    /// After `latest` (today): stories are about days that have happened.
+    Future,
+}
+
+impl Invalid {
+    pub fn message(&self) -> &'static str {
+        match self {
+            Invalid::NoDate => "Pick a day.",
+            Invalid::Future => "Pick today or an earlier day.",
+        }
+    }
+}
+
 /// Tidy what came from a form: trimmed title, story with Unix line endings,
-/// photos that look like Immich ids, each once.
-pub fn clean(date: &str, title: &str, story: &str, photos: &[String]) -> Option<EntryDoc> {
+/// photos that look like Immich ids, each once. The day must be `latest` or earlier.
+pub fn clean(date: &str, title: &str, story: &str, photos: &[String], latest: &str) -> std::result::Result<EntryDoc, Invalid> {
     let date = date.trim();
     if !store::valid_date(date) {
-        return None;
+        return Err(Invalid::NoDate);
+    }
+    if date > latest {
+        return Err(Invalid::Future);
     }
     let mut ph: Vec<String> = Vec::new();
     for p in photos {
@@ -57,7 +77,7 @@ pub fn clean(date: &str, title: &str, story: &str, photos: &[String]) -> Option<
             ph.push(p.to_string());
         }
     }
-    Some(EntryDoc {
+    Ok(EntryDoc {
         date: date.to_string(),
         title: title.trim().chars().take(200).collect(),
         photos: ph,
@@ -196,6 +216,7 @@ mod tests {
     use crate::store::PersonDoc;
 
     const TIM: &str = "1111aaaa-0000-0000-0000-000000000001";
+    const LATEST: &str = "2026-12-31";
 
     fn setup(name: &str) -> (Store, String, String) {
         let dir = std::env::temp_dir().join(format!("fb-journal-{name}-{}", std::process::id()));
@@ -231,20 +252,22 @@ mod tests {
     #[test]
     fn form_input_is_tidied() {
         let photos = vec!["aa11-bb".into(), " aa11-bb ".into(), "../etc".into(), "cc22".into()];
-        let d = clean(" 2026-07-04 ", "  Fireworks  ", "Line one\r\nLine two\r\n\r\n", &photos).unwrap();
+        let d = clean(" 2026-07-04 ", "  Fireworks  ", "Line one\r\nLine two\r\n\r\n", &photos, LATEST).unwrap();
         assert_eq!(d.date, "2026-07-04");
         assert_eq!(d.title, "Fireworks");
         assert_eq!(d.story, "Line one\nLine two");
         assert_eq!(d.photos, ["aa11-bb", "cc22"]);
-        assert!(clean("2026-02-30", "", "", &[]).is_none());
+        assert_eq!(clean("2026-02-30", "", "", &[], LATEST), Err(Invalid::NoDate));
+        assert_eq!(clean("2026-12-12", "", "", &[], "2026-12-11"), Err(Invalid::Future));
+        assert!(clean("2026-12-11", "", "", &[], "2026-12-11").is_ok(), "today is fine");
     }
 
     #[test]
     fn entries_are_kept_per_person_and_can_move() {
         let (st, a, b) = setup("crud");
-        let doc = clean("2026-07-04", "Fireworks", "From the hill.", &[]).unwrap();
+        let doc = clean("2026-07-04", "Fireworks", "From the hill.", &[], LATEST).unwrap();
         let id = create(&st, TIM, &a, &doc).unwrap().unwrap();
-        create(&st, TIM, &b, &clean("2026-01-02", "New year", "", &[]).unwrap()).unwrap().unwrap();
+        create(&st, TIM, &b, &clean("2026-01-02", "New year", "", &[], LATEST).unwrap()).unwrap().unwrap();
         assert_eq!(create(&st, TIM, &store::new_person_id(|_| false), &doc).unwrap(), None, "unknown person");
 
         let all = entries(&st, TIM, None).unwrap();
@@ -252,7 +275,7 @@ mod tests {
         assert_eq!(entries(&st, TIM, Some(&a)).unwrap().len(), 1);
         assert_eq!(get(&st, TIM, &a, &id).unwrap().unwrap().person_name, "Avery Example");
 
-        let edited = clean("2026-07-05", "Fireworks, day two", "Rain.", &[]).unwrap();
+        let edited = clean("2026-07-05", "Fireworks, day two", "Rain.", &[], LATEST).unwrap();
         assert!(update(&st, TIM, &a, &id, &b, &edited).unwrap());
         assert!(get(&st, TIM, &a, &id).unwrap().is_none(), "moved out of Avery's journal");
         assert_eq!(get(&st, TIM, &b, &id).unwrap().unwrap().doc, edited);

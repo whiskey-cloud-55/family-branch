@@ -130,7 +130,9 @@ pub async fn new_entry(State(s): State<AppState>, headers: HeaderMap, Query(q): 
         Err(e) => return failed("loading people", e),
     };
     let person = q.p.filter(|p| !p.is_empty()).unwrap_or(me);
-    let date = q.d.filter(|d| crate::store::valid_date(d)).unwrap_or_else(journal::today);
+    let today = journal::today();
+    // Stories are about days that have happened: a future day becomes today.
+    let date = q.d.filter(|d| crate::store::valid_date(d) && d.as_str() <= today.as_str()).unwrap_or(today);
     let doc = EntryDoc { date, ..Default::default() };
     render_form(&s, &a, None, &person, &doc, None, StatusCode::OK).await
 }
@@ -175,8 +177,9 @@ pub async fn create(State(s): State<AppState>, headers: HeaderMap, Form(pairs): 
         Err(r) => return r,
     };
     let p = posted(pairs);
-    let Some(doc) = journal::clean(&p.date, &p.title, &p.story, &p.photos) else {
-        return render_form(&s, &a, None, &p.person, &as_typed(&p), Some("Pick a day."), StatusCode::BAD_REQUEST).await;
+    let doc = match journal::clean(&p.date, &p.title, &p.story, &p.photos, &journal::today()) {
+        Ok(d) => d,
+        Err(why) => return render_form(&s, &a, None, &p.person, &as_typed(&p), Some(why.message()), StatusCode::BAD_REQUEST).await,
     };
     match journal::create(&s.people, &a.immich_user_id, &p.person, &doc) {
         Ok(Some(id)) => saved(&doc, &id),
@@ -208,8 +211,12 @@ pub async fn update(
         Err(r) => return r,
     };
     let p = posted(pairs);
-    let Some(doc) = journal::clean(&p.date, &p.title, &p.story, &p.photos) else {
-        return render_form(&s, &a, Some((pid.as_str(), id.as_str())), &p.person, &as_typed(&p), Some("Pick a day."), StatusCode::BAD_REQUEST).await;
+    let doc = match journal::clean(&p.date, &p.title, &p.story, &p.photos, &journal::today()) {
+        Ok(d) => d,
+        Err(why) => {
+            let editing = Some((pid.as_str(), id.as_str()));
+            return render_form(&s, &a, editing, &p.person, &as_typed(&p), Some(why.message()), StatusCode::BAD_REQUEST).await;
+        }
     };
     match journal::update(&s.people, &a.immich_user_id, &pid, &id, &p.person, &doc) {
         Ok(true) => saved(&doc, &id),

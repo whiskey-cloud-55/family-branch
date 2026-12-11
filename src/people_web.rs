@@ -297,8 +297,46 @@ pub(crate) fn user_key(s: &AppState, a: &db::Account) -> Option<String> {
     }
 }
 
-/// Home: the signed-in user's family tree, rooted at them.
-pub async fn home(State(s): State<AppState>, headers: HeaderMap, Query(q): Query<TreeQuery>) -> Response {
+/// Home: what Family Branch is, faces to review and birthdays coming up.
+pub async fn home(State(s): State<AppState>, headers: HeaderMap) -> Response {
+    let a = match signed_in(&s, &headers) {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let list = match people::ensure_self(&s.people, &a.immich_user_id, &a.name)
+        .and_then(|_| people::list_people(&s.people, &a.immich_user_id))
+    {
+        Ok(l) => l,
+        Err(e) => {
+            warn!("loading home for {} failed: {e}", a.immich_user_id);
+            return (StatusCode::INTERNAL_SERVER_ERROR, "Couldn't load your people.").into_response();
+        }
+    };
+    let faces = match user_key(&s, &a) {
+        Some(k) if !s.immich_url.is_empty() => immich::list_people(&s.http, &s.immich_url, &k).await.map_err(|e| {
+            warn!("listing Immich people for home failed: {e}");
+            "Couldn't load faces from Immich. If you revoked Family Branch's key, sign out and in again.".to_string()
+        }),
+        _ => Err("Not connected to Immich.".to_string()),
+    };
+    let (suggestions, open_faces, faces_error) = match &faces {
+        Ok(f) => {
+            let (sug, open) = pages::face_suggestions(&list, f);
+            (sug, open, None)
+        }
+        Err(e) => (Vec::new(), 0, Some(e.clone())),
+    };
+    let view = pages::HomeView {
+        suggestions,
+        open_faces,
+        faces_error,
+        upcoming: pages::upcoming_birthdays(&list, tree::today(), 60),
+    };
+    Html(pages::home_page(&account_menu(&s, &a), &view)).into_response()
+}
+
+/// The signed-in user's family tree, rooted at them.
+pub async fn tree_page(State(s): State<AppState>, headers: HeaderMap, Query(q): Query<TreeQuery>) -> Response {
     let a = match signed_in(&s, &headers) {
         Ok(a) => a,
         Err(r) => return r,
@@ -481,6 +519,26 @@ pub async fn delete_relationship(
         Ok(false) => StatusCode::NOT_FOUND.into_response(),
         Err(e) => {
             warn!("deleting a relationship of {id} failed: {e}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+/// "This is me": centre the tree on this person.
+pub async fn claim_me(State(s): State<AppState>, headers: HeaderMap, Path(id): Path<String>) -> Response {
+    let a = match signed_in(&s, &headers) {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    match people::set_self(&s.people, &a.immich_user_id, &id) {
+        Ok(people::SelfChange::Unknown) => StatusCode::NOT_FOUND.into_response(),
+        Ok(people::SelfChange::Claimed { removed_placeholder }) => {
+            info!("{} claimed a new self (placeholder removed: {removed_placeholder})", a.immich_user_id);
+            Redirect::to("/tree").into_response()
+        }
+        Ok(people::SelfChange::Already) => Redirect::to("/tree").into_response(),
+        Err(e) => {
+            warn!("claiming self failed: {e}");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }
@@ -681,9 +739,9 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
     }
 
     #[tokio::test]
-    async fn home_shows_a_tree_rooted_at_me() {
+    async fn tree_shows_a_tree_rooted_at_me() {
         let env = setup("home");
-        let r = send(&env, page("/", Some(&env.tim))).await;
+        let r = send(&env, page("/tree", Some(&env.tim))).await;
         assert_eq!(r.status(), StatusCode::OK);
         let body = text(r).await;
         assert!(body.contains("Family tree") && body.contains("<b>Tim</b>") && body.contains("You"));
@@ -697,11 +755,11 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         let me = me_id(&env);
         let avery = person_id(&env, TIM, "Avery Example");
         // Before: not connected.
-        let body = text(send(&env, page("/", Some(&env.tim))).await).await;
+        let body = text(send(&env, page("/tree", Some(&env.tim))).await).await;
         assert!(body.contains("Not connected to you yet"));
         let r = send(&env, form(&format!("/people/{avery}/relationships"), &env.tim, &format!("relation=child&other={me}"))).await;
         assert_eq!(r.status(), StatusCode::SEE_OTHER);
-        let body = text(send(&env, page("/", Some(&env.tim))).await).await;
+        let body = text(send(&env, page("/tree", Some(&env.tim))).await).await;
         // Her card shows her birth year (her contact has a birthday).
         assert!(body.contains("<b>Avery Example</b><span>Born 2019</span>"));
         assert!(body.contains(r#"class="ln""#), "connecting lines are drawn");
@@ -817,7 +875,7 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         let p = people::get_person(&env.state.people, TIM, &avery).unwrap().unwrap();
         assert_eq!(p.immich_person_id.as_deref(), Some("aaaa-1111"));
         // Shown in the tree (unconnected section) with the face thumbnail.
-        let body = text(send(&env, page("/", Some(&env.tim))).await).await;
+        let body = text(send(&env, page("/tree", Some(&env.tim))).await).await;
         assert!(body.contains("/immich/people/aaaa-1111/thumbnail"));
         // The same face can't be linked to a second person.
         let me = me_id(&env);
@@ -899,6 +957,36 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
     }
 
     #[tokio::test]
+    async fn home_suggests_faces_and_links_to_the_tree() {
+        let env = setup_with_immich("homepage").await;
+        send(&env, upload(&env.tim, CARD)).await;
+        let avery = person_id(&env, TIM, "Avery Example");
+        let r = send(&env, page("/", Some(&env.tim))).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        let body = text(r).await;
+        assert!(body.contains("Your family, rooted in your photos."));
+        assert!(body.contains(r#"href="/tree""#) && body.contains("Coming up"));
+        // Avery's name matches an unlinked Immich face; the unnamed one is counted, the hidden one isn't.
+        assert!(body.contains("Faces to review") && body.contains("/immich/people/aaaa-1111/thumbnail"));
+        assert!(body.contains(&format!(r#"href="/people/{avery}#immich""#)));
+        assert!(body.contains("1 other face in Immich isn&#39;t linked") || body.contains("1 other face in Immich isn't linked"));
+        assert!(!body.contains("Hidden Face"));
+        // Once linked, she is no longer suggested.
+        send(&env, form(&format!("/people/{avery}/immich"), &env.tim, "immich_person_id=aaaa-1111")).await;
+        let body = text(send(&env, page("/", Some(&env.tim))).await).await;
+        assert!(!body.contains(&format!(r#"href="/people/{avery}#immich""#)));
+        assert!(body.contains("No suggested matches right now"));
+    }
+
+    #[tokio::test]
+    async fn home_without_immich_says_so() {
+        let env = setup("homenoimmich");
+        let body = text(send(&env, page("/", Some(&env.tim))).await).await;
+        assert!(body.contains("Not connected to Immich."));
+        assert!(body.contains("Home</a>"));
+    }
+
+    #[tokio::test]
     async fn tree_page_selects_people_and_switches_generations() {
         let env = setup("treepage");
         send(&env, upload(&env.tim, CARD)).await;
@@ -906,15 +994,15 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         let avery = person_id(&env, TIM, "Avery Example");
         send(&env, form(&format!("/people/{avery}/relationships"), &env.tim, &format!("relation=child&other={me}"))).await;
         // Default: you are selected; the panel lists your child.
-        let body = text(send(&env, page("/", Some(&env.tim))).await).await;
+        let body = text(send(&env, page("/tree", Some(&env.tim))).await).await;
         assert!(body.contains(r#"aria-label="Selected person""#) && body.contains("<h2>Tim</h2>"));
-        assert!(body.contains("Children") && body.contains(&format!(r#"href="/?p={avery}&amp;g=3""#)));
+        assert!(body.contains("Children") && body.contains(&format!(r#"href="/tree?p={avery}&amp;g=3""#)));
         // Select Avery: shows her dates and her parent.
-        let body = text(send(&env, page(&format!("/?p={avery}&g=2"), Some(&env.tim))).await).await;
+        let body = text(send(&env, page(&format!("/tree?p={avery}&g=2"), Some(&env.tim))).await).await;
         assert!(body.contains("<h2>Avery Example</h2>") && body.contains("Born 2019") && body.contains("Parents"));
         assert!(body.contains(r#"class="on" aria-current="true">2 generations"#));
         // Someone else's id falls back to you.
-        let body = text(send(&env, page("/?p=999999&g=9", Some(&env.tim))).await).await;
+        let body = text(send(&env, page("/tree?p=999999&g=9", Some(&env.tim))).await).await;
         assert!(body.contains("<h2>Tim</h2>") && body.contains(r#"class="on" aria-current="true">4 generations"#));
     }
 
@@ -1032,5 +1120,39 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         let r = send(&env, page("/immich/assets/..%2Fusers/thumbnail", Some(&env.tim))).await;
         assert_eq!(r.status(), StatusCode::NOT_FOUND);
         assert_eq!(send(&env, page("/immich/assets/0704-aaaa/thumbnail", None)).await.status(), StatusCode::SEE_OTHER);
+    }
+
+    #[tokio::test]
+    async fn this_is_me_recentres_the_tree_and_future_days_are_refused() {
+        let env = setup("claimme");
+        let placeholder = me_id(&env);
+        send(&env, upload(&env.tim, CARD)).await;
+        let avery = person_id(&env, TIM, "Avery Example");
+        let body = text(send(&env, page(&format!("/people/{avery}"), Some(&env.tim))).await).await;
+        assert!(body.contains(&format!(r#"action="/people/{avery}/me""#)));
+        assert_eq!(send(&env, form(&format!("/people/{avery}/me"), &env.other, "")).await.status(), StatusCode::NOT_FOUND);
+        let r = send(&env, form(&format!("/people/{avery}/me"), &env.tim, "")).await;
+        assert_eq!(location(&r), "/tree");
+        let body = text(send(&env, page("/tree", Some(&env.tim))).await).await;
+        assert!(body.contains("1 person in your tree"), "the empty placeholder is gone");
+        assert!(people::get_person(&env.state.people, TIM, &placeholder).unwrap().is_none());
+        let body = text(send(&env, page(&format!("/people/{avery}"), Some(&env.tim))).await).await;
+        assert!(body.contains("(you)") && !body.contains(&format!(r#"action="/people/{avery}/me""#)));
+
+        // Journal: no stories about days that haven't happened.
+        let tomorrow = {
+            let t = crate::journal::today();
+            let n = crate::tree::days_from_civil(t[..4].parse().unwrap(), t[5..7].parse().unwrap(), t[8..10].parse().unwrap());
+            let (y, m, d) = crate::tree::civil_from_days(n + 1);
+            format!("{y:04}-{m:02}-{d:02}")
+        };
+        let r = send(&env, form("/journal", &env.tim, &format!("person={avery}&date={tomorrow}&title=Soon"))).await;
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+        assert!(text(r).await.contains("Pick today or an earlier day."));
+        let body = text(send(&env, page(&format!("/journal/new?d={tomorrow}"), Some(&env.tim))).await).await;
+        assert!(body.contains(&format!(r#"value="{}""#, crate::journal::today())), "a future day becomes today");
+        assert!(body.contains(&format!(r#"max="{}""#, crate::journal::today())));
+        let body = text(send(&env, page(&format!("/journal?m={}&d={tomorrow}", &tomorrow[..7]), Some(&env.tim))).await).await;
+        assert!(body.contains("This day hasn't happened yet.") && body.contains("day future"));
     }
 }

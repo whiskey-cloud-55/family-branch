@@ -488,6 +488,16 @@ impl Store {
         }
     }
 
+    /// Remove a person's whole folder. Only for the empty placeholder made at
+    /// first sign-in (see `people::set_self`).
+    pub fn delete_person_folder(&self, owner: &str, id: &str) -> Result<()> {
+        if !valid_person_id(id) {
+            return Err(StoreError(format!("invalid person id {id:?}")));
+        }
+        fs::remove_dir_all(self.owner_dir(owner)?.join("people").join(id))?;
+        Ok(())
+    }
+
     pub fn save_person(&self, owner: &str, id: &str, doc: &PersonDoc) -> Result<()> {
         if !valid_person_id(id) {
             return Err(StoreError(format!("invalid person id {id:?}")));
