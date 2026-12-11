@@ -1,6 +1,8 @@
 mod auth;
 mod db;
 mod immich;
+mod journal;
+mod journal_web;
 mod keystore;
 mod pages;
 mod people;
@@ -59,6 +61,12 @@ pub fn router(state: AppState) -> Router {
         .route("/people/new", post(people_web::add_person))
         .route("/people/{id}/fields", post(people_web::add_field))
         .route("/privacy/{kind}", post(people_web::toggle_kind))
+        .route("/journal", get(journal_web::calendar).post(journal_web::create))
+        .route("/journal/new", get(journal_web::new_entry))
+        .route("/journal/{person}/{entry}", post(journal_web::update))
+        .route("/journal/{person}/{entry}/edit", get(journal_web::edit))
+        .route("/journal/{person}/{entry}/delete", post(journal_web::delete))
+        .route("/immich/assets/{id}/thumbnail", get(journal_web::asset_thumbnail))
         .route("/health", get(health))
         .route("/immich/ping", get(immich_ping))
         .with_state(state)

@@ -48,7 +48,7 @@ pub fn account_menu<'a>(s: &AppState, a: &'a db::Account) -> pages::AccountMenu<
     }
 }
 
-fn signed_in(s: &AppState, headers: &HeaderMap) -> Result<db::Account, Response> {
+pub(crate) fn signed_in(s: &AppState, headers: &HeaderMap) -> Result<db::Account, Response> {
     auth::current_account(s, headers).ok_or_else(|| Redirect::to("/login").into_response())
 }
 
@@ -290,7 +290,7 @@ pub struct FromPage {
 }
 
 /// The key Family Branch holds for this user (or the dev override).
-fn user_key(s: &AppState, a: &db::Account) -> Option<String> {
+pub(crate) fn user_key(s: &AppState, a: &db::Account) -> Option<String> {
     match s.keys.get(&a.immich_user_id) {
         Ok(Some(k)) => Some(k.secret),
         _ => Some(s.immich_api_key.clone()).filter(|k| !k.is_empty()),
@@ -333,11 +333,16 @@ async fn render_person(
     let st = &s.people;
     let owner = &a.immich_user_id;
     let loaded = people::ensure_self(st, owner, &a.name).and_then(|_| {
-        Ok((people::get_person(st, owner, id)?, people::list_people(st, owner)?, people::relationships(st, owner)?))
+        Ok((
+            people::get_person(st, owner, id)?,
+            people::list_people(st, owner)?,
+            people::relationships(st, owner)?,
+            crate::journal::entries(st, owner, Some(id))?,
+        ))
     });
-    let (person, everyone, rels) = match loaded {
-        Ok((Some(p), e, r)) => (p, e, r),
-        Ok((None, _, _)) => return (StatusCode::NOT_FOUND, "No such person.").into_response(),
+    let (person, everyone, rels, entries) = match loaded {
+        Ok((Some(p), e, r, j)) => (p, e, r, j),
+        Ok((None, _, _, _)) => return (StatusCode::NOT_FOUND, "No such person.").into_response(),
         Err(e) => {
             warn!("loading person {id} failed: {e}");
             return (StatusCode::INTERNAL_SERVER_ERROR, "Couldn't load that person.").into_response();
@@ -353,7 +358,7 @@ async fn render_person(
         _ => Err("Not connected to Immich.".to_string()),
     };
     let names: HashMap<String, &str> = everyone.iter().map(|p| (p.id.clone(), p.display_name.as_str())).collect();
-    (status, Html(pages::person(&account_menu(s, a), &person, &everyone, &names, &rels, &faces, notice))).into_response()
+    (status, Html(pages::person(&account_menu(s, a), &person, &everyone, &names, &rels, &faces, &entries, notice))).into_response()
 }
 
 pub async fn person(State(s): State<AppState>, headers: HeaderMap, Path(id): Path<String>) -> Response {
@@ -765,6 +770,28 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
                 get(|Path(id): Path<String>| async move {
                     ([(axum::http::header::CONTENT_TYPE, "image/jpeg")], format!("JPEG:{id}"))
                 }),
+            )
+            .route(
+                "/api/search/metadata",
+                axum::routing::post(|axum::Json(q): axum::Json<serde_json::Value>| async move {
+                    let item = |id: &str, when: &str| serde_json::json!({ "id": id, "localDateTime": when, "type": "IMAGE" });
+                    let items = if q.get("personIds").is_some() {
+                        assert_eq!(q["personIds"][0], "aaaa-1111");
+                        vec![item("feed-0001", "2025-01-01T09:00:00.000Z")]
+                    } else {
+                        // Asked for the day either side, in UTC.
+                        assert_eq!(q["takenAfter"], "2026-07-03T00:00:00.000Z");
+                        assert_eq!(q["takenBefore"], "2026-07-06T00:00:00.000Z");
+                        vec![item("0704-aaaa", "2026-07-04T21:30:00.000Z"), item("0705-bbbb", "2026-07-05T00:30:00.000Z")]
+                    };
+                    axum::Json(serde_json::json!({ "assets": { "total": items.len(), "count": items.len(), "items": items, "nextPage": null } }))
+                }),
+            )
+            .route(
+                "/api/assets/{id}/thumbnail",
+                get(|Path(id): Path<String>, Query(q): Query<HashMap<String, String>>| async move {
+                    ([(axum::http::header::CONTENT_TYPE, "image/webp")], format!("{}:{id}", q.get("size").cloned().unwrap_or_default()))
+                }),
             );
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = l.local_addr().unwrap();
@@ -901,5 +928,109 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         assert!(body.contains("Show everyone"));
         let body = text(send(&env, page("/people?q=%3Cb%3E", Some(&env.tim))).await).await;
         assert!(body.contains("No one matches") && body.contains("&lt;b&gt;"));
+    }
+
+    // ------------------------------------------------------------ journal
+
+    fn location(r: &Response) -> String {
+        r.headers()[header::LOCATION].to_str().unwrap().to_string()
+    }
+
+    #[tokio::test]
+    async fn journal_entries_are_written_on_a_day_with_photos_from_that_day() {
+        let env = setup_with_immich("journal").await;
+        let me = me_id(&env);
+        let body = text(send(&env, page("/journal?m=2026-07&d=2026-07-04", Some(&env.tim))).await).await;
+        assert!(body.contains("July 2026") && body.contains("July 4, 2026") && body.contains("Nothing written for this day yet"));
+        assert!(body.contains(r#"href="/journal/new?d=2026-07-04""#));
+
+        // The form offers photos taken that day (local time), not the next day's.
+        let body = text(send(&env, page("/journal/new?d=2026-07-04", Some(&env.tim))).await).await;
+        assert!(body.contains(r#"value="0704-aaaa""#) && !body.contains("0705-bbbb"));
+        assert!(body.contains(r#"value="2026-07-04""#));
+
+        let r = send(&env, form("/journal", &env.tim, &format!("person={me}&date=2026-07-04&title=Fireworks&story=From+the+hill.%0D%0A%0D%0A%3Cb%3EBig%3C%2Fb%3E&photo=0704-aaaa&photo=..%2Fx"))).await;
+        assert_eq!(r.status(), StatusCode::SEE_OTHER);
+        let loc = location(&r);
+        assert!(loc.starts_with("/journal?m=2026-07&d=2026-07-04#e-"), "{loc}");
+        let id = loc.rsplit("#e-").next().unwrap().to_string();
+        let e = crate::journal::get(&env.state.people, TIM, &me, &id).unwrap().unwrap();
+        assert_eq!(e.doc.photos, ["0704-aaaa"], "bad ids dropped");
+        assert_eq!(e.doc.story, "From the hill.\n\n<b>Big</b>");
+
+        let body = text(send(&env, page("/journal?m=2026-07&d=2026-07-04", Some(&env.tim))).await).await;
+        assert!(body.contains("Fireworks") && body.contains("<p>From the hill.</p>"));
+        assert!(body.contains("&lt;b&gt;Big") && !body.contains("<b>Big"), "stories are escaped");
+        assert!(body.contains(r#"<span class="cnt">1</span>"#) && body.contains("/immich/assets/0704-aaaa/thumbnail"));
+        // On the person page too.
+        let body = text(send(&env, page(&format!("/people/{me}"), Some(&env.tim))).await).await;
+        assert!(body.contains("Fireworks") && body.contains("New entry about Tim"));
+
+        // Another account sees none of it and can't touch it.
+        let body = text(send(&env, page("/journal?m=2026-07&d=2026-07-04", Some(&env.other))).await).await;
+        assert!(!body.contains("Fireworks"));
+        let edit = format!("/journal/{me}/{id}");
+        assert_eq!(send(&env, page(&format!("{edit}/edit"), Some(&env.other))).await.status(), StatusCode::NOT_FOUND);
+        let r = send(&env, form(&edit, &env.other, &format!("person={me}&date=2026-07-04&title=Mine"))).await;
+        assert_eq!(r.status(), StatusCode::NOT_FOUND);
+        assert_eq!(send(&env, form(&format!("{edit}/delete"), &env.other, "")).await.status(), StatusCode::NOT_FOUND);
+        assert_eq!(crate::journal::get(&env.state.people, TIM, &me, &id).unwrap().unwrap().doc.title, "Fireworks");
+
+        // Edit: the chosen photo stays ticked; move the day.
+        let body = text(send(&env, page(&format!("{edit}/edit"), Some(&env.tim))).await).await;
+        assert!(body.contains(r#"value="0704-aaaa" checked"#) && body.contains("Delete this entry"));
+        let r = send(&env, form(&edit, &env.tim, &format!("person={me}&date=2026-07-05&title=Fireworks+2"))).await;
+        assert_eq!(location(&r), format!("/journal?m=2026-07&d=2026-07-05#e-{id}"));
+        let r = send(&env, form(&edit, &env.tim, &format!("person={me}&date=2026-02-30&title=x"))).await;
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+
+        let r = send(&env, form(&format!("{edit}/delete"), &env.tim, "")).await;
+        assert_eq!(location(&r), "/journal?m=2026-07&d=2026-07-05");
+        assert!(crate::journal::entries(&env.state.people, TIM, None).unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn journal_offers_photos_of_a_linked_person_and_filters_by_person() {
+        let env = setup_with_immich("jperson").await;
+        send(&env, upload(&env.tim, CARD)).await;
+        let avery = person_id(&env, TIM, "Avery Example");
+        let me = me_id(&env);
+        send(&env, form(&format!("/people/{avery}/immich"), &env.tim, "immich_person_id=aaaa-1111")).await;
+        let body = text(send(&env, page(&format!("/journal/new?d=2026-07-04&p={avery}"), Some(&env.tim))).await).await;
+        assert!(body.contains("Photos with Avery Example") && body.contains(r#"value="feed-0001""#));
+        assert!(body.contains(&format!(r#"<option value="{avery}" selected>"#)));
+        send(&env, form("/journal", &env.tim, &format!("person={avery}&date=2026-07-04&title=Avery+day"))).await;
+        send(&env, form("/journal", &env.tim, &format!("person={me}&date=2026-07-04&title=My+day"))).await;
+        let all = text(send(&env, page("/journal?m=2026-07&d=2026-07-04", Some(&env.tim))).await).await;
+        assert!(all.contains("Avery day") && all.contains("My day") && all.contains(r#"<span class="cnt">2</span>"#));
+        let only = text(send(&env, page(&format!("/journal?m=2026-07&d=2026-07-04&p={avery}"), Some(&env.tim))).await).await;
+        assert!(only.contains("Avery day") && !only.contains("My day") && only.contains("Stories about Avery Example"));
+        // Unknown person: a form error, nothing written.
+        let r = send(&env, form("/journal", &env.tim, "person=nobody&date=2026-07-04&title=x")).await;
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(crate::journal::entries(&env.state.people, TIM, None).unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn calendar_defaults_and_photo_thumbnails() {
+        let env = setup_with_immich("jcal").await;
+        let today = crate::journal::today();
+        let body = text(send(&env, page("/journal", Some(&env.tim))).await).await;
+        assert!(body.contains(&crate::journal::long_date(&today)) && body.contains("day today sel"));
+        // Another month: its first day is selected. Junk falls back to today.
+        let body = text(send(&env, page("/journal?m=1999-02", Some(&env.tim))).await).await;
+        assert!(body.contains("February 1, 1999"));
+        let body = text(send(&env, page("/journal?m=x&d=2026-02-30", Some(&env.tim))).await).await;
+        assert!(body.contains(&crate::journal::long_date(&today)));
+        assert_eq!(send(&env, page("/journal", None)).await.status(), StatusCode::SEE_OTHER);
+
+        let r = send(&env, page("/immich/assets/0704-aaaa/thumbnail", Some(&env.tim))).await;
+        assert_eq!(r.headers()[header::CONTENT_TYPE], "image/webp");
+        assert_eq!(text(r).await, "thumbnail:0704-aaaa");
+        let r = send(&env, page("/immich/assets/0704-aaaa/thumbnail?size=preview", Some(&env.tim))).await;
+        assert_eq!(text(r).await, "preview:0704-aaaa");
+        let r = send(&env, page("/immich/assets/..%2Fusers/thumbnail", Some(&env.tim))).await;
+        assert_eq!(r.status(), StatusCode::NOT_FOUND);
+        assert_eq!(send(&env, page("/immich/assets/0704-aaaa/thumbnail", None)).await.status(), StatusCode::SEE_OTHER);
     }
 }

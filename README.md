@@ -27,7 +27,7 @@ Built for other people to run, so no secret is hand-edited into an `.env`.
 - **Immich API (v3.4.2 OpenAPI spec, checked 2026-12-08):** `POST /auth/login` returns an `accessToken`; `POST /api-keys` takes `name` + `permissions` (min 1) and returns the `secret` once; `DELETE /api-keys/{id}`, `GET /api-keys/me`, `POST /auth/validateToken` exist. Never use `all`.
 - **Live-tested on the dev machine dev Immich v3.4.2 (2026-12-10, `dev/check-immich-auth.sh`):**
   - A login session token **can** create a scoped key (`POST /api-keys` → 201), and can update and delete it.
-  - Key scopes: **`person.read`, `face.read`, `asset.read`, `asset.view`, `album.read`.** `person.read` alone covers people and face thumbnails (`/people/{id}/thumbnail`); photo thumbnails (`/assets/{id}/thumbnail`) need `asset.view` (403 without it).
+  - Key scopes: **`person.read`, `face.read`, `asset.read`, `asset.view`, `album.read`.** `person.read` alone covers people and face thumbnails (`/people/{id}/thumbnail`); photo thumbnails (`/assets/{id}/thumbnail`) need `asset.view` (403 without it). Photo search `POST /search/metadata` (`takenAfter`/`takenBefore`, `personIds`) works with `asset.read` (checked 2026-12-11 on v3.4.2); `/assets/statistics` and `/server/about` need scopes we don't ask for.
   - `GET /users/me` needs `user.read` (403 without). Not needed: the login response already returns `userId`, and `GET /api-keys/me` works with the key.
   - Write access was not probed by attempting writes; the key's granted list is the evidence.
 
@@ -49,13 +49,14 @@ Family data is plain markdown with YAML front matter (`src/store.rs`), so it can
 data/trees/<immich user id>/          (TREES_DIR, default: trees/ beside the database)
   tree.md                             root: <your person id>; private_kinds: [...]; notes below
   people/<person guid>/person.md      one folder per person
+  people/<person guid>/journal/<entry guid>.md   one file per story
 ```
 
 `person.md` front matter: `name`, `me` (the owner), `immich_person_id`, `source` (contact match key), `parents`, `partners`, `siblings` (person ids), and `details` (each `kind`, optional `label`, `value`, `private`, `typed`). Everything below the front matter is free notes, kept as written.
 
 - **Person ids are Family Branch's own GUIDs** (UUID v4), and are the folder names: no names anywhere in paths. Trees from before this rule (name-based ids like `avery-example-7f3a`) are renamed to GUIDs at start, links included. Not Immich's ids: not everyone has a face in Immich, and Immich ids change when faces are merged. The Immich id is a field.
 - **Relationships:** parents are listed in the child's file (children are found from that). Partners and siblings are written on both people; either side is enough when reading, so a hand edit to one file can't half-break it.
-- **Journal (next):** its own `journal/` folder, one file per entry listing the people in it, rather than per person, because one story often has several people.
+- **Journal (2026-12-11):** a `journal/` folder inside each person's folder (Tim's choice: stories belong to the person they're about), one file per entry. Front matter `date` (`YYYY-MM-DD`), `title`, `photos` (Immich asset ids, in order); the story is the markdown below. Entries move with their person if ids are renamed. A file with no valid date is skipped (and logged). Tagging other people in an entry isn't built yet.
 - **Reads** look at the files fresh on every request, so edits made elsewhere show up at once. Family-sized trees (hundreds of people) are milliseconds; a cache can come later if needed. **Writes** go through one lock (read, change, write) and are atomic (temp file + rename); files are 0600, folders 0700.
 - **Hand edits:** a `person.md` that doesn't parse is skipped (and logged) instead of breaking the tree; values are read as text whatever YAML type they look like; links to people who don't exist are ignored.
 - **SQLite** (`DB_PATH`) now holds only accounts and sessions. On first start after this change, people in the old tables (schema v1-v3) were copied into markdown and the tables dropped (schema v4); the database as it was is kept as `<db>.before-markdown`.
@@ -78,7 +79,9 @@ Schema v1 (2026-12-10, `src/db.rs`; version in `PRAGMA user_version`):
 - **Design (2026-12-10):** follows `design/HANDOFF.md` (colors, nav, tree cards and lines, side panel), with these decisions that differ from the design: the home page *is* the tree (no hero/entry cards); relationship words stay gender-free (Parent, Child, Partner, Sibling); the account menu drops down from the avatar; private-field controls live on People and person pages. Journal, Faces to review and Coming up aren't in the nav until they're built.
 - **Tree drawing (`tree::layout`):** server-side positions, 168x68 cards, partners side by side joined by a line, children centred under their parents on a bar. 2/3/4 generations pick rows around you (children first, then parents, then grandparents). Cards show birth/death years from the Birthday and Date of death details; an orange badge marks a living person's birthday within 60 days.
 - **Field kinds:** besides the vCard ones, Place of birth, Date of death, Place of death, and Other (a field you name yourself; its label is the name).
-- **Pages:** a top bar on every page with Tree, People and a person icon (your linked Immich face, if any) opening the account menu: who you are, connection status, Sign out, and Disconnect from Immich (its own page, since it needs the password).
+- **Journal pages (2026-12-11):** `/journal` is a month calendar (Sunday first) with a day pane: pick a day to read its entries or write a new one. Days with entries show a count and their first photo. "Whose stories" filters to one person. The entry form offers photos from Immich taken that day (local time: Immich's search is UTC, so a three-day window is fetched and filtered by `localDateTime`), plus, if the person is linked to a face, the newest photos of them. Photos are served through `/immich/assets/{id}/thumbnail` with the user's own key, so only their own library shows. Each person page lists their stories. *Design differs:* `Journal.dc.html` has an entry list on the left; this has the calendar there instead.
+- **"Today"** is UTC for now (the calendar's today marker and the default day); a `TZ` setting can come later.
+- **Pages:** a top bar on every page with Tree, People, Journal and a person icon (your linked Immich face, if any) opening the account menu: who you are, connection status, Sign out, and Disconnect from Immich (its own page, since it needs the password).
 
 ## Imports
 

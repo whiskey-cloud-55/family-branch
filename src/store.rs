@@ -6,6 +6,7 @@
 //! <TREES_DIR>/<immich user id>/
 //!   tree.md                     root person, private-for-everyone kinds; notes below
 //!   people/<person id>/person.md  name, Immich face, parents/partners/siblings, details; notes below
+//!   people/<person id>/journal/<entry id>.md  date, title, Immich photos; the story below
 //! ```
 //!
 //! Person ids are Family Branch's own GUIDs, not Immich's: not everyone has a face
@@ -119,6 +120,47 @@ pub struct TreeDoc {
     pub private_kinds: Vec<String>,
     #[serde(skip)]
     pub notes: String,
+}
+
+/// `people/<id>/journal/<entry id>.md`: one story on one day.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct EntryDoc {
+    /// The day it's about, `YYYY-MM-DD`.
+    #[serde(deserialize_with = "scalar")]
+    pub date: String,
+    #[serde(default, deserialize_with = "scalar", skip_serializing_if = "String::is_empty")]
+    pub title: String,
+    /// Immich asset ids, in the order chosen.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub photos: Vec<String>,
+    /// The story: markdown below the front matter.
+    #[serde(skip)]
+    pub story: String,
+}
+
+/// A real calendar day written as `YYYY-MM-DD`.
+pub fn valid_date(d: &str) -> bool {
+    let b = d.as_bytes();
+    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
+        return false;
+    }
+    let num = |r: std::ops::Range<usize>| {
+        let s = &d[r];
+        if s.bytes().all(|c| c.is_ascii_digit()) { s.parse::<u32>().ok() } else { None }
+    };
+    match (num(0..4), num(5..7), num(8..10)) {
+        (Some(y), Some(m), Some(day)) => (1..=12).contains(&m) && day >= 1 && day <= days_in_month(y as i32, m),
+        _ => false,
+    }
+}
+
+pub fn days_in_month(y: i32, m: u32) -> u32 {
+    match m {
+        2 if (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    }
 }
 
 /// Everything in one account's tree.
@@ -325,10 +367,26 @@ impl Store {
     }
 
     /// Swap an existing tree for a new version in one step (e.g. renaming every
-    /// person id). The old folder is removed only after the new one is in place.
-    pub fn replace_family(&self, owner: &str, fam: &Family) -> Result<()> {
+    /// person id). Everything else in a person's folder (journal, files) moves
+    /// along: `renamed` maps old person ids to new ones (unlisted ids keep theirs).
+    /// The old folder is removed only after the new one is in place.
+    pub fn replace_family(&self, owner: &str, fam: &Family, renamed: &std::collections::HashMap<String, String>) -> Result<()> {
         let dest = self.owner_dir(owner)?;
         let staged = self.stage(owner, fam)?;
+        if let Ok(rd) = fs::read_dir(dest.join("people")) {
+            for person in rd.flatten() {
+                let old_id = person.file_name().to_string_lossy().into_owned();
+                let new_id = renamed.get(&old_id).cloned().unwrap_or(old_id);
+                if !fam.people.contains_key(&new_id) || !person.path().is_dir() {
+                    continue;
+                }
+                for item in fs::read_dir(person.path())?.flatten() {
+                    if item.file_name() != "person.md" {
+                        fs::rename(item.path(), staged.join("people").join(&new_id).join(item.file_name()))?;
+                    }
+                }
+            }
+        }
         let old = self.root.join(format!(".{owner}.old"));
         let _ = fs::remove_dir_all(&old);
         fs::rename(&dest, &old)?;
@@ -368,6 +426,68 @@ impl Store {
         Ok(out)
     }
 
+    fn journal_dir(&self, owner: &str, person: &str) -> Result<PathBuf> {
+        if !valid_person_id(person) {
+            return Err(StoreError(format!("invalid person id {person:?}")));
+        }
+        Ok(self.owner_dir(owner)?.join("people").join(person).join("journal"))
+    }
+
+    /// One person's journal: (entry id, entry), newest day first. Files that
+    /// don't parse or have no valid date are skipped (and logged).
+    pub fn load_journal(&self, owner: &str, person: &str) -> Result<Vec<(String, EntryDoc)>> {
+        let dir = self.journal_dir(owner, person)?;
+        let rd = match fs::read_dir(&dir) {
+            Ok(rd) => rd,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(e.into()),
+        };
+        let mut out = Vec::new();
+        for f in rd {
+            let f = f?;
+            let name = f.file_name().to_string_lossy().into_owned();
+            let Some(id) = name.strip_suffix(".md") else { continue };
+            if !is_guid(id) {
+                continue;
+            }
+            let text = fs::read_to_string(f.path())?;
+            match parse::<EntryDoc>(&text) {
+                Ok((doc, story)) if valid_date(&doc.date) => {
+                    out.push((id.to_string(), EntryDoc { story: story.trim_end().to_string(), ..doc }))
+                }
+                Ok(_) => warn!("skipping journal entry {person}/{name}: no valid date"),
+                Err(e) => warn!("skipping journal entry {person}/{name}: {e}"),
+            }
+        }
+        out.sort_by(|a, b| b.1.date.cmp(&a.1.date).then(a.1.title.cmp(&b.1.title)).then(a.0.cmp(&b.0)));
+        Ok(out)
+    }
+
+    pub fn get_entry(&self, owner: &str, person: &str, id: &str) -> Result<Option<EntryDoc>> {
+        Ok(self.load_journal(owner, person)?.into_iter().find(|(e, _)| e == id).map(|(_, d)| d))
+    }
+
+    pub fn save_entry(&self, owner: &str, person: &str, id: &str, doc: &EntryDoc) -> Result<()> {
+        if !is_guid(id) || !valid_date(&doc.date) {
+            return Err(StoreError(format!("invalid journal entry {id:?} / {:?}", doc.date)));
+        }
+        let path = self.journal_dir(owner, person)?.join(format!("{id}.md"));
+        write_atomic(&path, &render(doc, &doc.story)?)?;
+        Ok(())
+    }
+
+    /// Whether there was such an entry.
+    pub fn delete_entry(&self, owner: &str, person: &str, id: &str) -> Result<bool> {
+        if !is_guid(id) {
+            return Ok(false);
+        }
+        match fs::remove_file(self.journal_dir(owner, person)?.join(format!("{id}.md"))) {
+            Ok(()) => Ok(true),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(e.into()),
+        }
+    }
+
     pub fn save_person(&self, owner: &str, id: &str, doc: &PersonDoc) -> Result<()> {
         if !valid_person_id(id) {
             return Err(StoreError(format!("invalid person id {id:?}")));
@@ -388,6 +508,40 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("fb-store-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         Store::new(dir).unwrap()
+    }
+
+    #[test]
+    fn journal_entries_round_trip_and_skip_bad_files() {
+        let st = temp_store("journal");
+        let p = new_person_id(|_| false);
+        assert!(st.load_journal(TIM, &p).unwrap().is_empty());
+        let a = new_person_id(|_| false);
+        let b = new_person_id(|_| false);
+        let doc = EntryDoc { date: "2026-07-04".into(), title: "Fireworks".into(), photos: vec!["0d1c-aa".into()], story: "We watched from the hill.".into() };
+        st.save_entry(TIM, &p, &a, &doc).unwrap();
+        st.save_entry(TIM, &p, &b, &EntryDoc { date: "2026-12-25".into(), ..Default::default() }).unwrap();
+        let dir = st.journal_dir(TIM, &p).unwrap();
+        fs::write(dir.join(format!("{}.md", new_person_id(|_| false))), "---\ndate: someday\n---\nx").unwrap();
+        fs::write(dir.join("notes.md"), "---\ndate: 2026-01-01\n---\n").unwrap();
+        let j = st.load_journal(TIM, &p).unwrap();
+        assert_eq!(j.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(), [b.as_str(), a.as_str()], "newest first, bad files skipped");
+        assert_eq!(st.get_entry(TIM, &p, &a).unwrap().unwrap(), doc);
+        assert!(fs::read_to_string(dir.join(format!("{a}.md"))).unwrap().starts_with("---\ndate: 2026-07-04\ntitle: Fireworks\n"));
+        assert!(st.save_entry(TIM, &p, "../x", &doc).is_err());
+        assert!(st.save_entry(TIM, &p, &a, &EntryDoc { date: "2026-02-30".into(), ..Default::default() }).is_err());
+        assert!(st.delete_entry(TIM, &p, &a).unwrap());
+        assert!(!st.delete_entry(TIM, &p, &a).unwrap());
+        assert!(st.load_journal(TIM, "../x").is_err());
+    }
+
+    #[test]
+    fn dates_are_checked() {
+        for ok in ["2026-01-31", "2024-02-29", "1900-12-01"] {
+            assert!(valid_date(ok), "{ok}");
+        }
+        for bad in ["2026-02-29", "2026-13-01", "2026-1-01", "26-01-01", "2026-01-00", "2026/01/01", "２０２６-01-01"] {
+            assert!(!valid_date(bad), "{bad}");
+        }
     }
 
     #[test]

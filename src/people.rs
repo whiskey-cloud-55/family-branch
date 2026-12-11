@@ -558,7 +558,7 @@ pub fn upgrade_ids_to_guids(st: &Store) -> Result<usize> {
             }
             out.people.insert(map(id), d);
         }
-        st.replace_family(&owner, &out)?;
+        st.replace_family(&owner, &out, &new_ids)?;
         renamed += new_ids.len();
     }
     Ok(renamed)
@@ -942,6 +942,9 @@ BDAY:2019-04-01\r\nTEL;type=CELL:+1 555 010 0001\r\nEMAIL;type=HOME:avery@exampl
             PersonDoc { name: "Avery Example".into(), parents: vec!["tim-0001".into()], notes: "Loves trains.\n".into(), ..Default::default() },
         );
         st.create_family(TIM, &fam).unwrap();
+        let story = store::EntryDoc { date: "2026-07-04".into(), story: "Fireworks.".into(), ..Default::default() };
+        let entry = store::new_person_id(|_| false);
+        st.save_entry(TIM, "avery-example-0a0b", &entry, &story).unwrap();
         assert_eq!(upgrade_ids_to_guids(&st).unwrap(), 2);
         assert_eq!(upgrade_ids_to_guids(&st).unwrap(), 0, "only once");
         let fam = st.load(TIM).unwrap();
@@ -952,5 +955,6 @@ BDAY:2019-04-01\r\nTEL;type=CELL:+1 555 010 0001\r\nEMAIL;type=HOME:avery@exampl
         assert_eq!(fam.people[&a.id].parents, [me.clone()]);
         assert_eq!(fam.people[&a.id].notes, "Loves trains.\n");
         assert_eq!(relationships(&st, TIM).unwrap().len(), 1);
+        assert_eq!(st.get_entry(TIM, &a.id, &entry).unwrap(), Some(story), "journal moves with the person");
     }
 }

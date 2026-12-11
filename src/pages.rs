@@ -3,7 +3,10 @@
 use crate::{
     db::Account,
     immich::ImmichPerson,
+    immich::Asset,
+    journal::{self, EntryView},
     people::{self, PersonView, RelationshipRow},
+    store,
     tree,
 };
 use std::collections::{HashMap, HashSet};
@@ -56,6 +59,29 @@ details.account summary:focus-visible{outline:2px solid #2F6FB0;outline-offset:2
 .bday{position:absolute;padding:3px 10px;border-radius:12px;background:#FBE3D2;color:#8A3E0C;font-size:12px;font-weight:600}
 .loose{display:flex;flex-wrap:wrap;gap:12px}.loose .tcard{position:static}
 .panel{flex:1 1 288px;max-width:320px;min-width:260px;background:#fff;border:1px solid #DDE4DD;border-radius:16px;padding:24px;display:flex;flex-direction:column;gap:16px}
+.btn.orange{background:#E07A2F;color:#1F2A24}.btn.orange:hover{color:#1F2A24;background:#EE8E46}.btn.small{min-height:36px;padding:0 14px;font-size:14px;border-radius:9px}
+.jrow{display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start}
+.cal{flex:1 1 400px;max-width:520px;background:#fff;border:1px solid #DDE4DD;border-radius:16px;padding:20px 20px 12px}
+.cal-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}.cal-head h2{margin:0;font-size:20px}
+.cal-head a{display:flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:20px;text-decoration:none;font-size:20px;color:#1F2A24}.cal-head a:hover{background:#EDF1ED}
+.cal table{table-layout:fixed}.cal th{font-size:12px;font-weight:600;color:#4A5750;text-align:center;padding:4px 0;border:0}.cal td{padding:3px;border:0}
+.day{display:flex;flex-direction:column;justify-content:space-between;aspect-ratio:1;border-radius:10px;padding:5px 7px;text-decoration:none;color:#1F2A24;background:#F3F7F4 center/cover no-repeat;font-size:14px;font-weight:500}
+.day:hover{color:#1F2A24;box-shadow:inset 0 0 0 2px #2F6FB0}.day.has{background-color:#FBE3D2}.day.photo{color:#fff;text-shadow:0 1px 3px #000a}.day.photo:hover{color:#fff}
+.day.today .n{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;margin:-2px 0 0 -4px;border-radius:12px;background:#1F5C42;color:#fff;text-shadow:none}
+.day.sel{box-shadow:inset 0 0 0 3px #2F6FB0}.day .cnt{align-self:flex-end;font-size:11px;font-weight:600;line-height:18px;background:#E07A2F;color:#fff;border-radius:9px;padding:0 6px;text-shadow:none}
+.month-list{list-style:none;margin:12px 0 0;padding:12px 0 0;border-top:1px solid #EDF1ED;font-size:14px}.month-list li{padding:3px 0}.month-list .when{margin-right:8px}
+.dayview{flex:999 1 520px;min-width:0;background:#fff;border:1px solid #DDE4DD;border-radius:20px;padding:32px 36px;display:flex;flex-direction:column;gap:8px}
+.dayview .dh{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px}.dayview .dh h2{font-size:32px;margin:0;letter-spacing:-.01em}
+.entry{border-top:1px solid #EDF1ED;padding-top:20px;margin-top:16px;display:flex;flex-direction:column;gap:12px}.entry h3{font-size:24px;margin:0}
+.when{font-size:14px;font-weight:600;color:#8A3E0C}
+.who-chip{display:inline-flex;align-items:center;gap:8px;padding:4px 14px 4px 4px;border-radius:20px;background:#DCE9F7;color:#1F4F85;font-size:14px;font-weight:600;text-decoration:none;align-self:flex-start}.who-chip .face{width:32px;height:32px;font-size:12px}
+.story p{margin:0 0 12px;font-size:17px;line-height:1.7;max-width:680px}
+.photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}.photos img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;background:#EDF1ED;display:block}
+.pick{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin:8px 0 16px}.pick label{position:relative;margin:0;cursor:pointer}
+.pick input{position:absolute;top:8px;left:8px;width:22px;height:22px;margin:0}.pick img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;border:3px solid transparent;display:block;background:#EDF1ED}.pick input:checked+img{border-color:#2F6FB0}
+.pick .vid{position:absolute;bottom:8px;right:8px;font-size:11px;background:#1F2A24cc;color:#fff;padding:1px 6px;border-radius:6px}
+.filter{display:flex;align-items:center;gap:8px}.filter select{width:auto;margin:0}
+.jlist{list-style:none;margin:0;padding:0}.jlist li{padding:8px 0;border-bottom:1px solid #EDF1ED}
 .panel .who{display:flex;align-items:center;gap:14px}.panel .who .face{width:64px;height:64px;font-size:22px}.panel h2{margin:0}.panel .grp{display:flex;flex-direction:column;gap:6px}.panel .grp>span{font-size:13px;font-weight:600;color:#4A5750}.panel .first{padding-top:12px;border-top:1px solid #EDF1ED}
 </style></head><body>"#;
 
@@ -75,7 +101,7 @@ pub struct AccountMenu<'a> {
     pub face: Option<String>,
 }
 
-/// The top bar. `active`: "tree", "people" or "" (none).
+/// The top bar. `active`: "tree", "people", "journal" or "" (none).
 fn top(menu: Option<&AccountMenu>, active: &str) -> String {
     let brand = format!(r#"<a class="brand" href="/">{LOGO}<span>Family Branch</span></a>"#);
     let Some(m) = menu else {
@@ -89,7 +115,7 @@ fn top(menu: Option<&AccountMenu>, active: &str) -> String {
     let status = if m.connected { "Connected to Immich" } else { "Not connected to Immich" };
     format!(
         r#"<header class="top">{brand}
-<nav class="main"><a href="/"{tree}>Tree</a><a href="/people"{people}>People</a></nav>
+<nav class="main"><a href="/"{tree}>Tree</a><a href="/people"{people}>People</a><a href="/journal"{journal}>Journal</a></nav>
 <span class="spacer"></span>
 <form class="search" method="get" action="/people" role="search"><input type="search" name="q" aria-label="Search people" placeholder="Search people"></form>
 <details class="account"><summary aria-label="Account menu for {name}" title="{name}">{avatar}</summary>
@@ -102,6 +128,7 @@ fn top(menu: Option<&AccountMenu>, active: &str) -> String {
 </div></details></header>{script}"#,
         tree = on("tree"),
         people = on("people"),
+        journal = on("journal"),
         name = esc(&m.account.name),
         email = esc(&m.account.email),
         script = MENU_SCRIPT,
@@ -560,9 +587,33 @@ pub fn person(
     names: &HashMap<String, &str>,
     rels: &[RelationshipRow],
     faces: &Result<Vec<ImmichPerson>, String>,
+    entries: &[EntryView],
     notice: Option<&str>,
 ) -> String {
     let name = esc(&p.display_name);
+    let journal_rows: String = entries
+        .iter()
+        .rev()
+        .map(|e| {
+            format!(
+                r#"<li><span class="when">{date}</span> <a href="{href}">{title}</a>{n}</li>"#,
+                date = esc(&journal::long_date(&e.doc.date)),
+                href = esc(&day_href(&e.doc.date, Some(&p.id))),
+                title = esc(&entry_title(e)),
+                n = match e.doc.photos.len() {
+                    0 => String::new(),
+                    1 => r#" <span class="muted">· 1 photo</span>"#.to_string(),
+                    n => format!(r#" <span class="muted">· {n} photos</span>"#),
+                },
+            )
+        })
+        .collect();
+    let journal_block = format!(
+        r#"<section class="box" id="journal"><h2>Journal</h2>{list}<p><a class="btn orange" href="/journal/new?d={today}&amp;p={pid}">New entry about {name}</a> <a class="btn outline" href="/journal?p={pid}">Open calendar</a></p></section>"#,
+        list = if journal_rows.is_empty() { "<p class=\"muted\">No stories yet.</p>".to_string() } else { format!(r#"<ul class="jlist">{journal_rows}</ul>"#) },
+        today = journal::today(),
+        pid = esc(&p.id),
+    );
     let notice = notice
         .map(|n| format!(r#"<p class="err" role="alert">{}</p>"#, esc(n)))
         .unwrap_or_default();
@@ -659,6 +710,7 @@ of <select name="other" aria-label="person">{options}</select>
     format!(
         r#"{head}{top}<main class="narrow"><h1 class="person-title" style="display:flex;align-items:center">{face} {name}{you}</h1>{notice}
 <section class="box" id="relationships"><h2>Relationships</h2><table>{rel_rows}</table>{add_form}</section>
+{journal_block}
 <section class="box" id="immich"><h2>Face in Immich</h2>{current}{picker}</section>
 <section class="box" id="details"><h2>Details</h2><table>{fields}</table><h4>Add a detail</h4>{add}</section>
 {foot}"#,
@@ -668,6 +720,366 @@ of <select name="other" aria-label="person">{options}</select>
         you = if p.is_self { r#" <span class="muted">(you)</span>"# } else { "" },
         fields = field_rows(p, true),
         add = add_field_form(&p.id, "person"),
+        foot = FOOT,
+    )
+}
+
+
+// ---------------------------------------------------------------- journal
+
+/// "/journal?m=2026-12&d=2026-12-07&p=<person>".
+fn day_href(date: &str, only: Option<&str>) -> String {
+    let mut h = format!("/journal?m={}&d={date}", date.get(..7).unwrap_or(""));
+    if let Some(p) = only {
+        h.push_str(&format!("&p={p}"));
+    }
+    h
+}
+
+fn entry_title(e: &EntryView) -> String {
+    if !e.doc.title.is_empty() {
+        return e.doc.title.clone();
+    }
+    let first = e.doc.story.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
+    if first.is_empty() {
+        "Untitled".to_string()
+    } else if first.chars().count() > 60 {
+        format!("{}…", first.chars().take(60).collect::<String>().trim_end())
+    } else {
+        first.to_string()
+    }
+}
+
+/// Plain text story as paragraphs: blank lines split paragraphs, single line breaks stay.
+fn story_html(story: &str) -> String {
+    story
+        .split("\n\n")
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .map(|p| format!("<p>{}</p>", esc(p).replace('\n', "<br>")))
+        .collect()
+}
+
+fn asset_img(id: &str) -> String {
+    format!(r#"<img src="/immich/assets/{id}/thumbnail" alt="" loading="lazy">"#, id = esc(id))
+}
+
+pub struct JournalView<'a> {
+    pub month: journal::Month,
+    /// The day shown on the right, `YYYY-MM-DD`.
+    pub selected: String,
+    pub today: String,
+    /// Only this person's entries.
+    pub only: Option<&'a PersonView>,
+    pub people: &'a [PersonView],
+    /// Every entry in view (all months), oldest first.
+    pub entries: &'a [EntryView],
+    pub notice: Option<&'a str>,
+}
+
+pub fn journal_page(menu: &AccountMenu, v: &JournalView) -> String {
+    let only = v.only.map(|p| p.id.as_str());
+    let by_id: HashMap<&str, &PersonView> = v.people.iter().map(|p| (p.id.as_str(), p)).collect();
+    let mut by_day: HashMap<&str, Vec<&EntryView>> = HashMap::new();
+    for e in v.entries {
+        by_day.entry(e.doc.date.as_str()).or_default().push(e);
+    }
+    let m = v.month;
+    let month_href = |mm: journal::Month| {
+        let mut h = format!("/journal?m={}", mm.key());
+        if let Some(p) = only {
+            h.push_str(&format!("&p={p}"));
+        }
+        esc(&h)
+    };
+
+    // Calendar grid.
+    let mut grid = String::from("<table><thead><tr>");
+    for d in ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] {
+        grid.push_str(&format!("<th>{d}</th>"));
+    }
+    grid.push_str("</tr></thead><tbody>");
+    for week in m.weeks() {
+        grid.push_str("<tr>");
+        for cell in week {
+            let Some(day) = cell else {
+                grid.push_str("<td></td>");
+                continue;
+            };
+            let date = m.date(day);
+            let list = by_day.get(date.as_str());
+            let count = list.map_or(0, Vec::len);
+            let photo = list.and_then(|l| l.iter().find_map(|e| e.doc.photos.first()));
+            let mut class = String::from("day");
+            if count > 0 {
+                class.push_str(" has");
+            }
+            if photo.is_some() {
+                class.push_str(" photo");
+            }
+            if date == v.today {
+                class.push_str(" today");
+            }
+            if date == v.selected {
+                class.push_str(" sel");
+            }
+            let style = photo
+                .map(|id| format!(r#" style="background-image:linear-gradient(#0003,#0003),url('/immich/assets/{}/thumbnail')""#, esc(id)))
+                .unwrap_or_default();
+            let label = format!(
+                "{}{}",
+                journal::long_date(&date),
+                match count {
+                    0 => String::new(),
+                    1 => ", 1 entry".to_string(),
+                    n => format!(", {n} entries"),
+                }
+            );
+            grid.push_str(&format!(
+                r#"<td><a class="{class}" href="{href}"{style} aria-label="{label}"{cur}><span class="n">{day}</span>{cnt}</a></td>"#,
+                href = esc(&day_href(&date, only)),
+                label = esc(&label),
+                cur = if date == v.selected { r#" aria-current="date""# } else { "" },
+                cnt = if count > 0 { format!(r#"<span class="cnt">{count}</span>"#) } else { String::new() },
+            ));
+        }
+        grid.push_str("</tr>");
+    }
+    grid.push_str("</tbody></table>");
+
+    // This month at a glance.
+    let key = m.key();
+    let month_items: String = v
+        .entries
+        .iter()
+        .filter(|e| e.doc.date.starts_with(&key))
+        .map(|e| {
+            format!(
+                r#"<li><span class="when">{d}</span><a href="{href}">{t}</a>{who}</li>"#,
+                d = esc(&e.doc.date[8..10].trim_start_matches('0')),
+                href = esc(&day_href(&e.doc.date, only)),
+                t = esc(&entry_title(e)),
+                who = if only.is_some() { String::new() } else { format!(r#" <span class="muted">· {}</span>"#, esc(&e.person_name)) },
+            )
+        })
+        .collect();
+    let month_list = if month_items.is_empty() {
+        r#"<p class="muted" style="margin:12px 0 4px">Nothing written this month yet. Pick a day to start.</p>"#.to_string()
+    } else {
+        format!(r#"<ul class="month-list">{month_items}</ul>"#)
+    };
+
+    // The selected day.
+    let new_href = {
+        let mut h = format!("/journal/new?d={}", v.selected);
+        if let Some(p) = only {
+            h.push_str(&format!("&p={p}"));
+        }
+        h
+    };
+    let mut day_entries = String::new();
+    for e in by_day.get(v.selected.as_str()).map(Vec::as_slice).unwrap_or(&[]) {
+        let chip = match by_id.get(e.person_id.as_str()) {
+            Some(p) => format!(
+                r#"<a class="who-chip" href="/people/{id}">{f}{n}</a>"#,
+                id = esc(&p.id),
+                f = face(p, "face"),
+                n = esc(&p.display_name)
+            ),
+            None => format!(r#"<span class="who-chip">{}</span>"#, esc(&e.person_name)),
+        };
+        let photos: String = e
+            .doc
+            .photos
+            .iter()
+            .map(|id| {
+                format!(
+                    r#"<a href="/immich/assets/{id}/thumbnail?size=preview" target="_blank" rel="noopener">{img}</a>"#,
+                    id = esc(id),
+                    img = asset_img(id)
+                )
+            })
+            .collect();
+        day_entries.push_str(&format!(
+            r#"<article class="entry" id="e-{id}">{chip}<h3>{title}</h3><div class="story">{story}</div>{photos}<p><a class="btn outline small" href="/journal/{pid}/{id}/edit">Edit</a></p></article>"#,
+            id = esc(&e.id),
+            pid = esc(&e.person_id),
+            title = esc(&entry_title(e)),
+            story = story_html(&e.doc.story),
+            photos = if photos.is_empty() { String::new() } else { format!(r#"<div class="photos">{photos}</div>"#) },
+        ));
+    }
+    if day_entries.is_empty() {
+        day_entries = r#"<p class="muted">Nothing written for this day yet.</p>"#.to_string();
+    }
+
+    // Whose journal.
+    let mut options = format!(r#"<option value=""{}>Everyone</option>"#, if only.is_none() { " selected" } else { "" });
+    for p in v.people {
+        options.push_str(&format!(
+            r#"<option value="{id}"{sel}>{n}{you}</option>"#,
+            id = esc(&p.id),
+            sel = if Some(p.id.as_str()) == only { " selected" } else { "" },
+            n = esc(&p.display_name),
+            you = if p.is_self { " (you)" } else { "" },
+        ));
+    }
+    let subtitle = match v.only {
+        Some(p) => format!("Stories about {}", esc(&p.display_name)),
+        None => "Stories from your family, day by day".to_string(),
+    };
+
+    format!(
+        r#"{head}{top}<main>
+<div class="tree-head"><div><h1>Journal</h1><p class="subtitle">{subtitle}</p></div>
+<form class="filter" method="get" action="/journal"><input type="hidden" name="m" value="{mkey}"><input type="hidden" name="d" value="{sel}"><label for="jp" class="muted">Whose stories</label><select id="jp" name="p" onchange="this.form.submit()">{options}</select><noscript><button type="submit" class="small">Show</button></noscript></form></div>
+{notice}
+<div class="jrow">
+<section class="cal" aria-label="Calendar"><div class="cal-head"><a href="{prev}" aria-label="Previous month">‹</a><h2>{mname}</h2><a href="{next}" aria-label="Next month">›</a></div>
+{grid}{month_list}<p style="margin:8px 0 0"><a href="{todayh}" class="muted">Go to today</a></p></section>
+<section class="dayview" aria-live="polite"><div class="dh"><div><span class="when">{wday}</span><h2>{long}</h2></div><a class="btn orange" href="{new}">New entry</a></div>
+{day_entries}</section>
+</div>
+{foot}"#,
+        head = HEAD,
+        top = top(Some(menu), "journal"),
+        notice = v.notice.map(|n| format!(r#"<p class="notice" role="status">{}</p>"#, esc(n))).unwrap_or_default(),
+        mkey = esc(&m.key()),
+        sel = esc(&v.selected),
+        prev = month_href(m.prev()),
+        next = month_href(m.next()),
+        mname = esc(&m.name()),
+        todayh = esc(&day_href(&v.today, only)),
+        wday = journal::weekday_name(&v.selected),
+        long = esc(&journal::long_date(&v.selected)),
+        new = esc(&new_href),
+        foot = FOOT,
+    )
+}
+
+/// Photos the entry form offers.
+pub struct PhotoChoices {
+    /// Taken on the entry's day.
+    pub day: Result<Vec<Asset>, String>,
+    /// With the person's linked Immich face: (their name, photos). None if not linked.
+    pub person: Option<(String, Result<Vec<Asset>, String>)>,
+}
+
+pub struct EntryForm<'a> {
+    /// (person id, entry id) when editing.
+    pub editing: Option<(&'a str, &'a str)>,
+    /// Who it's about.
+    pub person: &'a str,
+    pub people: &'a [PersonView],
+    pub doc: &'a store::EntryDoc,
+    pub photos: &'a PhotoChoices,
+    pub error: Option<&'a str>,
+}
+
+fn photo_boxes(list: &[Asset], chosen: &[String], shown: &mut HashSet<String>) -> String {
+    let mut out = String::new();
+    for a in list {
+        if !shown.insert(a.id.clone()) {
+            continue;
+        }
+        out.push_str(&format!(
+            r#"<label title="{when}"><input type="checkbox" name="photo" value="{id}"{chk}>{img}{vid}</label>"#,
+            when = esc(&a.local_date_time.get(..16).unwrap_or("").replace('T', " ")),
+            id = esc(&a.id),
+            chk = if chosen.contains(&a.id) { " checked" } else { "" },
+            img = asset_img(&a.id),
+            vid = if a.kind == "VIDEO" { r#"<span class="vid">Video</span>"# } else { "" },
+        ));
+    }
+    out
+}
+
+pub fn entry_form(menu: &AccountMenu, f: &EntryForm) -> String {
+    let d = f.doc;
+    let mut shown: HashSet<String> = HashSet::new();
+    // Photos already in the entry come first, checked.
+    let chosen_assets: Vec<Asset> =
+        d.photos.iter().map(|id| Asset { id: id.clone(), local_date_time: String::new(), kind: String::new() }).collect();
+    let chosen = photo_boxes(&chosen_assets, &d.photos, &mut shown);
+    let day = match &f.photos.day {
+        Ok(list) => {
+            let boxes = photo_boxes(list, &d.photos, &mut shown);
+            if list.is_empty() {
+                format!(r#"<p class="muted">No photos in Immich from {}.</p>"#, esc(&journal::long_date(&d.date)))
+            } else if boxes.is_empty() {
+                String::new()
+            } else {
+                format!(r#"<h4>Taken on {}</h4><div class="pick">{boxes}</div>"#, esc(&journal::long_date(&d.date)))
+            }
+        }
+        Err(e) => format!(r#"<p class="err">{}</p>"#, esc(e)),
+    };
+    let person = match &f.photos.person {
+        None => String::new(),
+        Some((name, Err(e))) => format!(r#"<p class="err">Photos with {}: {}</p>"#, esc(name), esc(e)),
+        Some((name, Ok(list))) => {
+            let boxes = photo_boxes(list, &d.photos, &mut shown);
+            if boxes.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    r#"<details class="add"><summary>Photos with {n} (newest {c})</summary><div class="pick">{boxes}</div></details>"#,
+                    n = esc(name),
+                    c = list.len()
+                )
+            }
+        }
+    };
+    let chosen_block = if chosen.is_empty() {
+        String::new()
+    } else {
+        format!(r#"<h4>In this entry</h4><div class="pick">{chosen}</div>"#)
+    };
+    let options: String = f
+        .people
+        .iter()
+        .map(|p| {
+            format!(
+                r#"<option value="{id}"{sel}>{n}{you}</option>"#,
+                id = esc(&p.id),
+                sel = if p.id == f.person { " selected" } else { "" },
+                n = esc(&p.display_name),
+                you = if p.is_self { " (you)" } else { "" },
+            )
+        })
+        .collect();
+    let (action, heading, cancel, delete) = match f.editing {
+        Some((pid, id)) => (
+            format!("/journal/{}/{}", esc(pid), esc(id)),
+            "Edit entry",
+            esc(&format!("{}#e-{id}", day_href(&d.date, None))),
+            format!(
+                r#"<form method="post" action="/journal/{pid}/{id}/delete" style="margin-top:24px" onsubmit="return confirm('Delete this entry? This can\'t be undone.')"><button type="submit" class="outline">Delete this entry</button></form>"#,
+                pid = esc(pid),
+                id = esc(id)
+            ),
+        ),
+        None => ("/journal".to_string(), "New entry", esc(&day_href(&d.date, None)), String::new()),
+    };
+    format!(
+        r#"{head}{top}<main class="narrow"><div class="box">
+<h1>{heading}</h1>{err}
+<form method="post" action="{action}" style="margin-top:20px">
+<label>Who is it about<select name="person">{options}</select></label>
+<label>Day<input type="date" name="date" required value="{date}"></label>
+<label>Title<input name="title" maxlength="200" value="{title}" placeholder="Optional"></label>
+<label>Story<textarea name="story" rows="10" placeholder="What happened?">{story}</textarea></label>
+<h3>Photos from Immich</h3><p class="muted">Tick the photos this story is about. Photos come from the day above; change the day and save to see that day's photos here.</p>
+{chosen_block}{day}{person}
+<button type="submit">Save</button> <a class="btn outline" href="{cancel}">Cancel</a>
+</form>{delete}</div>
+{foot}"#,
+        head = HEAD,
+        top = top(Some(menu), "journal"),
+        err = error_block(f.error),
+        date = esc(&d.date),
+        title = esc(&d.title),
+        story = esc(&d.story),
         foot = FOOT,
     )
 }

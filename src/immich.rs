@@ -250,3 +250,119 @@ pub async fn person_thumbnail(
     let bytes = r.bytes().await.map_err(unreachable)?;
     Ok((ct, bytes.to_vec()))
 }
+
+/// A photo or video in the user's library.
+#[derive(Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Asset {
+    pub id: String,
+    /// When it was taken, in the camera's local time (written with a `Z`, but local).
+    #[serde(default)]
+    pub local_date_time: String,
+    #[serde(rename = "type", default)]
+    pub kind: String,
+}
+
+impl Asset {
+    /// `YYYY-MM-DD` it was taken on, local time.
+    pub fn day(&self) -> &str {
+        self.local_date_time.get(..10).unwrap_or("")
+    }
+}
+
+#[derive(Deserialize)]
+struct SearchResult {
+    assets: SearchPage,
+}
+
+#[derive(Deserialize)]
+struct SearchPage {
+    items: Vec<Asset>,
+}
+
+/// Which photos to offer when picking.
+pub enum PhotoSearch<'a> {
+    /// Taken on this day (`YYYY-MM-DD`, local time).
+    Day(&'a str),
+    /// With this Immich person in them, newest first.
+    Person(&'a str),
+}
+
+/// Search the user's photos (needs `asset.read`). At most `limit`.
+pub async fn search_photos(
+    http: &Client,
+    base: &str,
+    key: &str,
+    search: PhotoSearch<'_>,
+    limit: usize,
+) -> Result<Vec<Asset>, ImmichError> {
+    let body = match &search {
+        PhotoSearch::Day(day) => {
+            // Immich filters on UTC; local days can be up to a day off either way,
+            // so ask for three days and keep the ones whose local date matches.
+            let (y, m, d) = (day[..4].parse().unwrap_or(0), day[5..7].parse().unwrap_or(1), day[8..10].parse().unwrap_or(1));
+            let n = crate::tree::days_from_civil(y, m, d);
+            let iso = |n: i64| {
+                let (y, m, d) = crate::tree::civil_from_days(n);
+                format!("{y:04}-{m:02}-{d:02}T00:00:00.000Z")
+            };
+            json!({ "takenAfter": iso(n - 1), "takenBefore": iso(n + 2), "size": 1000, "order": "asc" })
+        }
+        PhotoSearch::Person(id) => {
+            if !valid_id(id) {
+                return Err(ImmichError::Unexpected(400, "invalid person id".into()));
+            }
+            json!({ "personIds": [id], "size": limit.min(1000), "order": "desc" })
+        }
+    };
+    let r = http
+        .post(format!("{base}/api/search/metadata"))
+        .header("x-api-key", key)
+        .json(&body)
+        .send()
+        .await
+        .map_err(unreachable)?;
+    if !r.status().is_success() {
+        return Err(unexpected(r).await);
+    }
+    let code = r.status().as_u16();
+    let page: SearchResult = r.json().await.map_err(|e| ImmichError::Unexpected(code, e.to_string()))?;
+    let mut items = page.assets.items;
+    if let PhotoSearch::Day(day) = search {
+        items.retain(|a| a.day() == day);
+    }
+    items.truncate(limit);
+    Ok(items)
+}
+
+/// A photo's thumbnail (small) or preview (large): (content type, bytes).
+/// Needs `asset.view`. Immich only serves the key owner's own photos.
+pub async fn asset_thumbnail(
+    http: &Client,
+    base: &str,
+    key: &str,
+    asset_id: &str,
+    large: bool,
+) -> Result<(String, Vec<u8>), ImmichError> {
+    if !valid_id(asset_id) {
+        return Err(ImmichError::Unexpected(400, "invalid asset id".into()));
+    }
+    let r = http
+        .get(format!("{base}/api/assets/{asset_id}/thumbnail"))
+        .header("x-api-key", key)
+        .query(&[("size", if large { "preview" } else { "thumbnail" })])
+        .send()
+        .await
+        .map_err(unreachable)?;
+    if !r.status().is_success() {
+        return Err(unexpected(r).await);
+    }
+    let ct = r
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("image/jpeg")
+        .to_string();
+    let bytes = r.bytes().await.map_err(unreachable)?;
+    Ok((ct, bytes.to_vec()))
+}
