@@ -1,9 +1,10 @@
-//! Journal pages: a calendar of stories, a day's entries, and the entry form
-//! with photos picked from the user's Immich library.
+//! Journal pages: each person's calendar of stories (`/people/<id>/journal`), a
+//! day's entries, and the entry form with photos picked from the user's Immich
+//! library and the groups that may read it (none: only the owner).
 //! Every handler needs a session and only touches the signed-in account's tree.
 
 use crate::{
-    db, immich, journal, pages, people,
+    db, groups, immich, journal, pages, people,
     people_web::{account_menu, signed_in, user_key},
     store::EntryDoc,
     AppState,
@@ -27,7 +28,7 @@ pub struct CalendarQuery {
     pub m: Option<String>,
     /// Day selected, `YYYY-MM-DD`.
     pub d: Option<String>,
-    /// Only this person's stories.
+    /// Old `/journal?p=<person>` links.
     pub p: Option<String>,
 }
 
@@ -36,19 +37,46 @@ fn failed(what: &str, e: impl std::fmt::Display) -> Response {
     (StatusCode::INTERNAL_SERVER_ERROR, "Couldn't load the journal.").into_response()
 }
 
+/// `GET /journal`: journals live on each person's page now. Old links land on
+/// that person's journal (`p`), or your own.
 pub async fn calendar(State(s): State<AppState>, headers: HeaderMap, Query(q): Query<CalendarQuery>) -> Response {
     let a = match signed_in(&s, &headers) {
         Ok(a) => a,
         Err(r) => return r,
     };
+    let person = match q.p.filter(|p| crate::store::valid_person_id(p)) {
+        Some(p) => p,
+        None => match people::ensure_self(&s.people, &a.immich_user_id, &a.name) {
+            Ok(me) => me,
+            Err(e) => return failed("loading people", e),
+        },
+    };
+    let mut to = format!("/people/{person}/journal");
+    let mut sep = '?';
+    for (k, v) in [("m", q.m), ("d", q.d)] {
+        if let Some(v) = v.filter(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit() || b == b'-')) {
+            to.push_str(&format!("{sep}{k}={v}"));
+            sep = '&';
+        }
+    }
+    Redirect::to(&to).into_response()
+}
+
+/// `GET /people/<id>/journal`: one person's calendar of stories.
+pub async fn person_journal(State(s): State<AppState>, headers: HeaderMap, Path(pid): Path<String>, Query(q): Query<CalendarQuery>) -> Response {
+    let a = match signed_in(&s, &headers) {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
     let owner = &a.immich_user_id;
-    let everyone = match people::ensure_self(&s.people, owner, &a.name).and_then(|_| people::list_people(&s.people, owner)) {
-        Ok(p) => p,
+    let person = match people::ensure_self(&s.people, owner, &a.name).and_then(|_| people::get_person(&s.people, owner, &pid)) {
+        Ok(Some(p)) => p,
+        Ok(None) => return (StatusCode::NOT_FOUND, "No such person.").into_response(),
         Err(e) => return failed("loading people", e),
     };
-    let only = q.p.as_deref().filter(|p| !p.is_empty()).and_then(|p| everyone.iter().find(|x| x.id == p));
-    let entries = match journal::entries(&s.people, owner, only.map(|p| p.id.as_str())) {
-        Ok(e) => e,
+    let loaded = journal::entries(&s.people, owner, Some(&person.id)).and_then(|e| Ok((e, groups::list(&s.people, owner)?)));
+    let (entries, gs) = match loaded {
+        Ok(x) => x,
         Err(e) => return failed("loading the journal", e),
     };
     let today = journal::today();
@@ -61,7 +89,7 @@ pub async fn calendar(State(s): State<AppState>, headers: HeaderMap, Query(q): Q
         },
     };
     let month = asked_month.or_else(|| journal::Month::of(&selected)).expect("selected is a valid date");
-    let view = pages::JournalView { month, selected, today, only, people: &everyone, entries: &entries, notice: None };
+    let view = pages::JournalView { month, selected, today, person: &person, entries: &entries, groups: &gs, notice: None };
     Html(pages::journal_page(&account_menu(&s, &a), &view)).into_response()
 }
 
@@ -109,8 +137,12 @@ async fn render_form(
         Ok(p) => p,
         Err(e) => return failed("loading people", e),
     };
+    let gs = match groups::list(&s.people, &a.immich_user_id) {
+        Ok(g) => g,
+        Err(e) => return failed("loading groups", e),
+    };
     let photos = photo_choices(s, a, person, &doc.date).await;
-    let form = pages::EntryForm { editing, person, people: &everyone, doc, photos: &photos, error };
+    let form = pages::EntryForm { editing, person, people: &everyone, doc, photos: &photos, groups: &gs, error };
     (status, Html(pages::entry_form(&account_menu(s, a), &form))).into_response()
 }
 
@@ -137,17 +169,18 @@ pub async fn new_entry(State(s): State<AppState>, headers: HeaderMap, Query(q): 
     render_form(&s, &a, None, &person, &doc, None, StatusCode::OK).await
 }
 
-/// The entry form's fields. `photo` repeats, so the form arrives as pairs.
+/// The entry form's fields. `photo` and `group` repeat, so the form arrives as pairs.
 struct Posted {
     person: String,
     date: String,
     title: String,
     story: String,
     photos: Vec<String>,
+    groups: Vec<String>,
 }
 
 fn posted(pairs: Vec<(String, String)>) -> Posted {
-    let mut p = Posted { person: String::new(), date: String::new(), title: String::new(), story: String::new(), photos: Vec::new() };
+    let mut p = Posted { person: String::new(), date: String::new(), title: String::new(), story: String::new(), photos: Vec::new(), groups: Vec::new() };
     for (k, v) in pairs {
         match k.as_str() {
             "person" => p.person = v,
@@ -155,20 +188,28 @@ fn posted(pairs: Vec<(String, String)>) -> Posted {
             "title" => p.title = v,
             "story" => p.story = v,
             "photo" => p.photos.push(v),
+            "group" => p.groups.push(v),
             _ => {}
         }
     }
     p
 }
 
-fn saved(doc: &EntryDoc, id: &str) -> Response {
+/// Back to the day in that person's journal.
+fn saved(person: &str, doc: &EntryDoc, id: &str) -> Response {
     let m = &doc.date[..7];
-    Redirect::to(&format!("/journal?m={m}&d={}#e-{id}", doc.date)).into_response()
+    Redirect::to(&format!("/people/{person}/journal?m={m}&d={}#e-{id}", doc.date)).into_response()
 }
 
 /// What the user typed, kept when the form comes back with an error.
 fn as_typed(p: &Posted) -> EntryDoc {
-    EntryDoc { date: p.date.clone(), title: p.title.clone(), story: p.story.clone(), photos: p.photos.clone() }
+    EntryDoc { date: p.date.clone(), title: p.title.clone(), story: p.story.clone(), photos: p.photos.clone(), shared_with: p.groups.clone() }
+}
+
+/// The cleaned entry with the groups ticked that exist.
+fn with_audience(s: &AppState, owner: &str, mut doc: EntryDoc, p: &Posted) -> crate::store::Result<EntryDoc> {
+    doc.shared_with = groups::audience(&groups::list(&s.people, owner)?, &p.groups);
+    Ok(doc)
 }
 
 pub async fn create(State(s): State<AppState>, headers: HeaderMap, Form(pairs): Form<Vec<(String, String)>>) -> Response {
@@ -181,8 +222,12 @@ pub async fn create(State(s): State<AppState>, headers: HeaderMap, Form(pairs): 
         Ok(d) => d,
         Err(why) => return render_form(&s, &a, None, &p.person, &as_typed(&p), Some(why.message()), StatusCode::BAD_REQUEST).await,
     };
+    let doc = match with_audience(&s, &a.immich_user_id, doc, &p) {
+        Ok(d) => d,
+        Err(e) => return failed("loading groups", e),
+    };
     match journal::create(&s.people, &a.immich_user_id, &p.person, &doc) {
-        Ok(Some(id)) => saved(&doc, &id),
+        Ok(Some(id)) => saved(&p.person, &doc, &id),
         Ok(None) => render_form(&s, &a, None, &p.person, &doc, Some("Pick who it's about."), StatusCode::BAD_REQUEST).await,
         Err(e) => failed("saving a journal entry", e),
     }
@@ -218,8 +263,12 @@ pub async fn update(
             return render_form(&s, &a, editing, &p.person, &as_typed(&p), Some(why.message()), StatusCode::BAD_REQUEST).await;
         }
     };
+    let doc = match with_audience(&s, &a.immich_user_id, doc, &p) {
+        Ok(d) => d,
+        Err(e) => return failed("loading groups", e),
+    };
     match journal::update(&s.people, &a.immich_user_id, &pid, &id, &p.person, &doc) {
-        Ok(true) => saved(&doc, &id),
+        Ok(true) => saved(&p.person, &doc, &id),
         Ok(false) => (StatusCode::NOT_FOUND, "No such entry or person.").into_response(),
         Err(e) => {
             warn!("updating journal entry failed: {e}");
@@ -235,7 +284,7 @@ pub async fn delete(State(s): State<AppState>, headers: HeaderMap, Path((pid, id
     };
     let date = journal::get(&s.people, &a.immich_user_id, &pid, &id).ok().flatten().map(|e| e.doc.date);
     match (date, journal::delete(&s.people, &a.immich_user_id, &pid, &id)) {
-        (Some(d), Ok(true)) => Redirect::to(&format!("/journal?m={}&d={d}", &d[..7])).into_response(),
+        (Some(d), Ok(true)) => Redirect::to(&format!("/people/{pid}/journal?m={}&d={d}", &d[..7])).into_response(),
         (_, Err(e)) => {
             warn!("deleting journal entry failed: {e}");
             (StatusCode::NOT_FOUND, "No such entry.").into_response()

@@ -2,6 +2,8 @@ mod auth;
 mod calendar;
 mod calendar_web;
 mod db;
+mod groups;
+mod groups_web;
 mod immich;
 mod journal;
 mod journal_web;
@@ -64,6 +66,7 @@ pub fn router(state: AppState) -> Router {
         .route("/import", post(people_web::import).layer(DefaultBodyLimit::max(64 * 1024 * 1024)))
         .route("/people/import", get(people_web::import_page))
         .route("/people/{id}/photos", get(people_web::photos))
+        .route("/people/{id}/journal", get(journal_web::person_journal))
         .route("/people/import/preview", post(people_web::import_preview).layer(DefaultBodyLimit::max(64 * 1024 * 1024)))
         .route("/people/import/confirm", post(people_web::import_confirm))
         .route("/people/{id}/fields/{field}/private", post(people_web::toggle_field))
@@ -77,6 +80,16 @@ pub fn router(state: AppState) -> Router {
         .route("/journal/{person}/{entry}/edit", get(journal_web::edit))
         .route("/journal/{person}/{entry}/delete", post(journal_web::delete))
         .route("/immich/assets/{id}/thumbnail", get(journal_web::asset_thumbnail))
+        .route("/groups", get(groups_web::list).post(groups_web::create))
+        .route("/groups/{group}/rename", post(groups_web::rename))
+        .route("/groups/{group}/delete", post(groups_web::delete))
+        .route("/groups/{group}/members", post(groups_web::add_member))
+        .route("/groups/{group}/members/{member}/link", post(groups_web::new_link))
+        .route("/groups/{group}/members/{member}/delete", post(groups_web::remove_member))
+        .route("/shared", get(groups_web::shared))
+        .route("/shared/{owner}/photos/{asset}", get(groups_web::shared_photo))
+        .route("/s/{token}", get(groups_web::link_view))
+        .route("/s/{token}/photos/{asset}", get(groups_web::link_photo))
         .route("/calendar", get(calendar_web::settings))
         .route("/calendar/links", post(calendar_web::make_link))
         .route("/calendar/links/{person}/delete", post(calendar_web::delete_link))

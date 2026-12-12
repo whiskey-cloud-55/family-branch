@@ -29,6 +29,15 @@ CREATE TABLE IF NOT EXISTS calendar_feed (
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   UNIQUE (immich_user_id, person_id)
 );
+-- Private links for group members without an Immich account (groups.md names
+-- them). One link per member; only its SHA-256 is stored.
+CREATE TABLE IF NOT EXISTS share_link (
+  token_hash TEXT PRIMARY KEY,
+  immich_user_id TEXT NOT NULL REFERENCES account(immich_user_id) ON DELETE CASCADE,
+  member_id TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (immich_user_id, member_id)
+);
 ";
 
 pub fn open(path: &str) -> rusqlite::Result<Connection> {
@@ -311,6 +320,66 @@ pub fn delete_feeds_for(c: &Connection, user_id: &str) -> rusqlite::Result<()> {
     Ok(())
 }
 
+/// Everyone who has signed in to Family Branch, by name.
+pub fn accounts(c: &Connection) -> rusqlite::Result<Vec<Account>> {
+    let mut st = c.prepare("SELECT immich_user_id, name, email FROM account ORDER BY name COLLATE NOCASE, immich_user_id")?;
+    let rows = st.query_map([], |r| Ok(Account { immich_user_id: r.get(0)?, name: r.get(1)?, email: r.get(2)? }))?;
+    rows.collect()
+}
+
+pub fn account(c: &Connection, user_id: &str) -> rusqlite::Result<Option<Account>> {
+    c.query_row(
+        "SELECT immich_user_id, name, email FROM account WHERE immich_user_id = ?1",
+        params![user_id],
+        |r| Ok(Account { immich_user_id: r.get(0)?, name: r.get(1)?, email: r.get(2)? }),
+    )
+    .optional()
+}
+
+/// A new private link for a link-only group member, replacing any earlier one.
+pub fn create_share_link(c: &Connection, user_id: &str, member_id: &str) -> rusqlite::Result<String> {
+    let mut buf = [0u8; 32];
+    getrandom::getrandom(&mut buf).expect("OS random number generator");
+    let token = hex(&buf);
+    c.execute(
+        "INSERT INTO share_link (token_hash, immich_user_id, member_id) VALUES (?1, ?2, ?3)
+         ON CONFLICT(immich_user_id, member_id) DO UPDATE SET token_hash = excluded.token_hash, created_at = datetime('now')",
+        params![hash_token(&token), user_id, member_id],
+    )?;
+    Ok(token)
+}
+
+/// Whose link this is: (the sharing account, member id).
+pub fn share_link(c: &Connection, token: &str) -> rusqlite::Result<Option<(Account, String)>> {
+    if token.len() != 64 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Ok(None);
+    }
+    c.query_row(
+        "SELECT a.immich_user_id, a.name, a.email, l.member_id
+           FROM share_link l JOIN account a ON a.immich_user_id = l.immich_user_id
+          WHERE l.token_hash = ?1",
+        params![hash_token(&token.to_ascii_lowercase())],
+        |r| Ok((Account { immich_user_id: r.get(0)?, name: r.get(1)?, email: r.get(2)? }, r.get(3)?)),
+    )
+    .optional()
+}
+
+/// Members of this account that have a link: member id -> made at (UTC).
+pub fn share_links(c: &Connection, user_id: &str) -> rusqlite::Result<std::collections::HashMap<String, String>> {
+    let mut st = c.prepare("SELECT member_id, created_at FROM share_link WHERE immich_user_id = ?1")?;
+    let rows = st.query_map(params![user_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    rows.collect()
+}
+
+pub fn delete_share_link(c: &Connection, user_id: &str, member_id: &str) -> rusqlite::Result<bool> {
+    Ok(c.execute("DELETE FROM share_link WHERE immich_user_id = ?1 AND member_id = ?2", params![user_id, member_id])? > 0)
+}
+
+pub fn delete_share_links_for(c: &Connection, user_id: &str) -> rusqlite::Result<()> {
+    c.execute("DELETE FROM share_link WHERE immich_user_id = ?1", params![user_id])?;
+    Ok(())
+}
+
 pub fn delete_sessions_for(c: &Connection, user_id: &str) -> rusqlite::Result<()> {
     c.execute("DELETE FROM session WHERE immich_user_id = ?1", params![user_id])?;
     Ok(())
@@ -347,6 +416,28 @@ mod tests {
         delete_feeds_for(&c, "u1").unwrap();
         assert!(feed(&c, &me2).unwrap().is_none());
         assert_eq!(feeds(&c, "u2").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn share_links_are_hashed_per_member() {
+        let c = open(":memory:").unwrap();
+        upsert_account(&c, "u1", "Tim", "t@example.com").unwrap();
+        upsert_account(&c, "u2", "avery", "a@example.com").unwrap();
+        assert_eq!(accounts(&c).unwrap().iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["avery", "Tim"]);
+        assert_eq!(account(&c, "u2").unwrap().unwrap().email, "a@example.com");
+        let g = create_share_link(&c, "u1", "m-grandma").unwrap();
+        let (who, member) = share_link(&c, &g).unwrap().unwrap();
+        assert_eq!((who.immich_user_id.as_str(), member.as_str()), ("u1", "m-grandma"));
+        let stored: String = c.query_row("SELECT token_hash FROM share_link", [], |r| r.get(0)).unwrap();
+        assert_ne!(stored, g);
+        assert!(share_links(&c, "u1").unwrap().contains_key("m-grandma"));
+        let g2 = create_share_link(&c, "u1", "m-grandma").unwrap();
+        assert!(share_link(&c, &g).unwrap().is_none(), "a new link replaces the old one");
+        assert!(delete_share_link(&c, "u1", "m-grandma").unwrap());
+        assert!(share_link(&c, &g2).unwrap().is_none());
+        let g3 = create_share_link(&c, "u1", "m-x").unwrap();
+        delete_share_links_for(&c, "u1").unwrap();
+        assert!(share_link(&c, &g3).unwrap().is_none());
     }
 
     #[test]

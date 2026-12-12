@@ -200,6 +200,12 @@ fn pending_cards(owner: &str, token: &str) -> Option<Vec<vcard::Card>> {
     p.get(token).filter(|v| v.owner == owner && v.at.elapsed() < PENDING_TTL).map(|v| v.cards.clone())
 }
 
+/// Whose upload: the account, within this server's data folder. Tests run many servers in one
+/// process with the same account ids; this keeps their uploads apart.
+fn upload_owner(s: &AppState, owner: &str) -> String {
+    format!("{:p}/{owner}", std::sync::Arc::as_ptr(&s.people))
+}
+
 fn pending_drop(token: &str) {
     pending().lock().unwrap_or_else(|e| e.into_inner()).remove(token);
 }
@@ -235,7 +241,7 @@ pub async fn import_preview(State(s): State<AppState>, headers: HeaderMap, mut m
             return (StatusCode::INTERNAL_SERVER_ERROR, "Couldn't read your people.").into_response();
         }
     };
-    let token = stash(owner, cards);
+    let token = stash(&upload_owner(&s, owner), cards);
     let view = pages::ImportReview { token: &token, rows: &rows, notice: None, ticked: None };
     Html(pages::import_review(&menu, &view)).into_response()
 }
@@ -261,7 +267,7 @@ pub async fn import_confirm(State(s): State<AppState>, headers: HeaderMap, Form(
             _ => {}
         }
     }
-    let Some(cards) = pending_cards(owner, &token) else {
+    let Some(cards) = pending_cards(&upload_owner(&s, owner), &token) else {
         let msg = "That upload has expired. Choose the file again.";
         return (StatusCode::GONE, Html(pages::import_page(&menu, Some(msg)))).into_response();
     };
@@ -1333,7 +1339,7 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         // Immediate family with how they relate to you; only your own stories.
         assert!(body.contains("Avery Example") && body.contains("Child · Born 2019"));
         assert!(body.contains("My day") && !body.contains("Her day"));
-        assert!(body.contains(&format!("/journal?m=2026-07&amp;d=2026-07-04&amp;p={me}#e-")));
+        assert!(body.contains(&format!("/people/{me}/journal?m=2026-07&amp;d=2026-07-04#e-")));
         // Claim Avery as you: Home is about her, and Tim is her parent.
         let r = send(&env, form(&format!("/people/{avery}/me"), &env.tim, "")).await;
         assert_eq!(r.status(), StatusCode::SEE_OTHER);
@@ -1496,6 +1502,7 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         let avery = person_id(&env, TIM, "Avery Example");
         let mine = text(send(&env, page(&format!("/people/{me}"), Some(&env.tim))).await).await;
         assert!(mine.contains(r#"<nav class="subnav""#));
+        assert!(mine.contains(&format!(r#"<a href="/people/{me}/journal">Journal</a>"#)));
         let hers = text(send(&env, page(&format!("/people/{avery}"), Some(&env.tim))).await).await;
         assert!(!hers.contains(r#"<nav class="subnav""#));
     }
@@ -1580,9 +1587,10 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
     async fn journal_entries_are_written_on_a_day_with_photos_from_that_day() {
         let env = setup_with_immich("journal").await;
         let me = me_id(&env);
-        let body = text(send(&env, page("/journal?m=2026-07&d=2026-07-04", Some(&env.tim))).await).await;
-        assert!(body.contains("July 2026") && body.contains("July 4, 2026") && body.contains("Your family journal is empty"));
-        assert!(body.contains("Write the first story") && body.contains(r#"href="/journal/new?d=2026-07-04""#));
+        let day = format!("/people/{me}/journal?m=2026-07&d=2026-07-04");
+        let body = text(send(&env, page(&day, Some(&env.tim))).await).await;
+        assert!(body.contains("July 2026") && body.contains("July 4, 2026") && body.contains("No stories about Tim yet") && body.contains("Your journal"));
+        assert!(body.contains("Write the first story") && body.contains(&format!(r#"href="/journal/new?d=2026-07-04&amp;p={me}""#)));
 
         // The form offers photos taken that day (local time), not the next day's.
         let body = text(send(&env, page("/journal/new?d=2026-07-04", Some(&env.tim))).await).await;
@@ -1592,14 +1600,14 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         let r = send(&env, form("/journal", &env.tim, &format!("person={me}&date=2026-07-04&title=Fireworks&story=From+the+hill.%0D%0A%0D%0A%3Cb%3EBig%3C%2Fb%3E&photo=0704-aaaa&photo=..%2Fx"))).await;
         assert_eq!(r.status(), StatusCode::SEE_OTHER);
         let loc = location(&r);
-        assert!(loc.starts_with("/journal?m=2026-07&d=2026-07-04#e-"), "{loc}");
+        assert!(loc.starts_with(&format!("/people/{me}/journal?m=2026-07&d=2026-07-04#e-")), "{loc}");
         let id = loc.rsplit("#e-").next().unwrap().to_string();
         let e = crate::journal::get(&env.state.people, TIM, &me, &id).unwrap().unwrap();
         assert_eq!(e.doc.photos, ["0704-aaaa"], "bad ids dropped");
         assert_eq!(e.doc.story, "From the hill.\n\n<b>Big</b>");
 
-        let body = text(send(&env, page("/journal?m=2026-07&d=2026-07-04", Some(&env.tim))).await).await;
-        assert!(body.contains("Fireworks") && body.contains("<p>From the hill.</p>"));
+        let body = text(send(&env, page(&day, Some(&env.tim))).await).await;
+        assert!(body.contains("Fireworks") && body.contains("<p>From the hill.</p>") && body.contains("Only you can see this."));
         assert!(body.contains("&lt;b&gt;Big") && !body.contains("<b>Big"), "stories are escaped");
         assert!(body.contains(r#"<span class="cnt">1</span>"#) && body.contains("/immich/assets/0704-aaaa/thumbnail"));
         // On the person page too.
@@ -1607,8 +1615,7 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         assert!(body.contains("Fireworks") && body.contains("New entry about Tim"));
 
         // Another account sees none of it and can't touch it.
-        let body = text(send(&env, page("/journal?m=2026-07&d=2026-07-04", Some(&env.other))).await).await;
-        assert!(!body.contains("Fireworks"));
+        assert_eq!(send(&env, page(&day, Some(&env.other))).await.status(), StatusCode::NOT_FOUND);
         let edit = format!("/journal/{me}/{id}");
         assert_eq!(send(&env, page(&format!("{edit}/edit"), Some(&env.other))).await.status(), StatusCode::NOT_FOUND);
         let r = send(&env, form(&edit, &env.other, &format!("person={me}&date=2026-07-04&title=Mine"))).await;
@@ -1620,17 +1627,17 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         let body = text(send(&env, page(&format!("{edit}/edit"), Some(&env.tim))).await).await;
         assert!(body.contains(r#"value="0704-aaaa" checked"#) && body.contains("Delete this entry"));
         let r = send(&env, form(&edit, &env.tim, &format!("person={me}&date=2026-07-05&title=Fireworks+2"))).await;
-        assert_eq!(location(&r), format!("/journal?m=2026-07&d=2026-07-05#e-{id}"));
+        assert_eq!(location(&r), format!("/people/{me}/journal?m=2026-07&d=2026-07-05#e-{id}"));
         let r = send(&env, form(&edit, &env.tim, &format!("person={me}&date=2026-02-30&title=x"))).await;
         assert_eq!(r.status(), StatusCode::BAD_REQUEST);
 
         let r = send(&env, form(&format!("{edit}/delete"), &env.tim, "")).await;
-        assert_eq!(location(&r), "/journal?m=2026-07&d=2026-07-05");
+        assert_eq!(location(&r), format!("/people/{me}/journal?m=2026-07&d=2026-07-05"));
         assert!(crate::journal::entries(&env.state.people, TIM, None).unwrap().is_empty());
     }
 
     #[tokio::test]
-    async fn journal_offers_photos_of_a_linked_person_and_filters_by_person() {
+    async fn journal_offers_photos_of_a_linked_person_and_lives_on_each_person() {
         let env = setup_with_immich("jperson").await;
         send(&env, upload(&env.tim, CARD)).await;
         let avery = person_id(&env, TIM, "Avery Example");
@@ -1641,10 +1648,14 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         assert!(body.contains(&format!(r#"<option value="{avery}" selected>"#)));
         send(&env, form("/journal", &env.tim, &format!("person={avery}&date=2026-07-04&title=Avery+day"))).await;
         send(&env, form("/journal", &env.tim, &format!("person={me}&date=2026-07-04&title=My+day"))).await;
-        let all = text(send(&env, page("/journal?m=2026-07&d=2026-07-04", Some(&env.tim))).await).await;
-        assert!(all.contains("Avery day") && all.contains("My day") && all.contains(r#"<span class="cnt">2</span>"#));
-        let only = text(send(&env, page(&format!("/journal?m=2026-07&d=2026-07-04&p={avery}"), Some(&env.tim))).await).await;
-        assert!(only.contains("Avery day") && !only.contains("My day") && only.contains("Stories about Avery Example"));
+        let mine = text(send(&env, page(&format!("/people/{me}/journal?m=2026-07&d=2026-07-04"), Some(&env.tim))).await).await;
+        assert!(mine.contains("My day") && !mine.contains("Avery day") && mine.contains(r#"<span class="cnt">1</span>"#));
+        let hers = text(send(&env, page(&format!("/people/{avery}/journal?m=2026-07&d=2026-07-04"), Some(&env.tim))).await).await;
+        assert!(hers.contains("Avery day") && !hers.contains("My day") && hers.contains("Journal about Avery Example"));
+        // Old /journal links land on that person's journal.
+        let r = send(&env, page(&format!("/journal?m=2026-07&d=2026-07-04&p={avery}"), Some(&env.tim))).await;
+        assert_eq!(location(&r), format!("/people/{avery}/journal?m=2026-07&d=2026-07-04"));
+        assert_eq!(send(&env, page("/people/nobody/journal", Some(&env.tim))).await.status(), StatusCode::NOT_FOUND);
         // Unknown person: a form error, nothing written.
         let r = send(&env, form("/journal", &env.tim, "person=nobody&date=2026-07-04&title=x")).await;
         assert_eq!(r.status(), StatusCode::BAD_REQUEST);
@@ -1655,14 +1666,18 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
     async fn calendar_defaults_and_photo_thumbnails() {
         let env = setup_with_immich("jcal").await;
         let today = crate::journal::today();
-        let body = text(send(&env, page("/journal", Some(&env.tim))).await).await;
+        let me = me_id(&env);
+        let j = format!("/people/{me}/journal");
+        assert_eq!(location(&send(&env, page("/journal", Some(&env.tim))).await), j, "the old journal page is your own journal");
+        let body = text(send(&env, page(&j, Some(&env.tim))).await).await;
         assert!(body.contains(&crate::journal::long_date(&today)) && body.contains("day today sel"));
         // Another month: its first day is selected. Junk falls back to today.
-        let body = text(send(&env, page("/journal?m=1999-02", Some(&env.tim))).await).await;
+        let body = text(send(&env, page(&format!("{j}?m=1999-02"), Some(&env.tim))).await).await;
         assert!(body.contains("February 1, 1999"));
-        let body = text(send(&env, page("/journal?m=x&d=2026-02-30", Some(&env.tim))).await).await;
+        let body = text(send(&env, page(&format!("{j}?m=x&d=2026-02-30"), Some(&env.tim))).await).await;
         assert!(body.contains(&crate::journal::long_date(&today)));
         assert_eq!(send(&env, page("/journal", None)).await.status(), StatusCode::SEE_OTHER);
+        assert_eq!(send(&env, page(&j, None)).await.status(), StatusCode::SEE_OTHER);
 
         let r = send(&env, page("/immich/assets/0704-aaaa/thumbnail", Some(&env.tim))).await;
         assert_eq!(r.headers()[header::CONTENT_TYPE], "image/webp");
@@ -1704,7 +1719,74 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         let body = text(send(&env, page(&format!("/journal/new?d={tomorrow}"), Some(&env.tim))).await).await;
         assert!(body.contains(&format!(r#"value="{}""#, crate::journal::today())), "a future day becomes today");
         assert!(body.contains(&format!(r#"max="{}""#, crate::journal::today())));
-        let body = text(send(&env, page(&format!("/journal?m={}&d={tomorrow}", &tomorrow[..7]), Some(&env.tim))).await).await;
+        let body = text(send(&env, page(&format!("/people/{avery}/journal?m={}&d={tomorrow}", &tomorrow[..7]), Some(&env.tim))).await).await;
         assert!(body.contains("This day hasn't happened yet.") && body.contains("day future"));
+    }
+
+    // ------------------------------------------------------------ groups
+
+    #[tokio::test]
+    async fn stories_are_shared_only_with_the_groups_ticked() {
+        let env = setup_with_immich("groups").await;
+        let me = me_id(&env);
+        // Make a group; the other account and a relative without one join it.
+        let r = send(&env, form("/groups", &env.tim, "name=Close+family")).await;
+        let g = crate::groups::list(&env.state.people, TIM).unwrap()[0].id.clone();
+        assert_eq!(location(&r), format!("/groups#g-{g}"));
+        assert_eq!(send(&env, form("/groups", &env.tim, "name=+")).await.status(), StatusCode::BAD_REQUEST);
+        let body = text(send(&env, page("/groups", Some(&env.tim))).await).await;
+        assert!(body.contains("Close family") && body.contains(&format!(r#"<option value="{OTHER}">Other (other@example.com)</option>"#)));
+        assert!(!body.contains(&format!(r#"<option value="{TIM}">"#)), "you can't add yourself");
+        send(&env, form(&format!("/groups/{g}/members"), &env.tim, &format!("user={OTHER}"))).await;
+        let r = send(&env, form(&format!("/groups/{g}/members"), &env.tim, "name=Grandma")).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_eq!(r.headers()[header::CACHE_CONTROL], "no-store");
+        let body = text(r).await;
+        let at = body.find("/s/").expect("the new link is shown") + 3;
+        let token = body[at..at + 64].to_string();
+        assert!(token.bytes().all(|b| b.is_ascii_hexdigit()));
+        let groups = crate::groups::list(&env.state.people, TIM).unwrap();
+        assert_eq!(groups[0].members.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(), ["Other", "Grandma"]);
+        // Someone else can't touch Tim's groups.
+        assert_eq!(send(&env, form(&format!("/groups/{g}/members"), &env.other, "name=Mallory")).await.status(), StatusCode::NOT_FOUND);
+        assert_eq!(send(&env, form(&format!("/groups/{g}/delete"), &env.other, "")).await.status(), StatusCode::NOT_FOUND);
+
+        // One private story and one shared with the group.
+        let body = text(send(&env, page("/journal/new?d=2026-07-04", Some(&env.tim))).await).await;
+        assert!(body.contains(&format!(r#"name="group" value="{g}""#)) && body.contains("Who can see this"));
+        send(&env, form("/journal", &env.tim, &format!("person={me}&date=2026-07-04&title=Secret&photo=0704-aaaa"))).await;
+        send(&env, form("/journal", &env.tim, &format!("person={me}&date=2026-07-05&title=Picnic&photo=0705-bbbb&group={g}&group=bogus"))).await;
+        let shared = crate::journal::entries(&env.state.people, TIM, None).unwrap().into_iter().find(|e| e.doc.title == "Picnic").unwrap();
+        assert_eq!(shared.doc.shared_with, [g.clone()], "unknown groups are dropped");
+        let body = text(send(&env, page(&format!("/people/{me}/journal?m=2026-07&d=2026-07-05"), Some(&env.tim))).await).await;
+        assert!(body.contains("Shared with Close family"));
+
+        // The other account sees only the shared story, and only its photo.
+        let body = text(send(&env, page("/shared", Some(&env.other))).await).await;
+        assert!(body.contains("Picnic") && !body.contains("Secret") && body.contains("shared by Tim"));
+        let r = send(&env, page(&format!("/shared/{TIM}/photos/0705-bbbb"), Some(&env.other))).await;
+        assert_eq!(text(r).await, "thumbnail:0705-bbbb");
+        assert_eq!(send(&env, page(&format!("/shared/{TIM}/photos/0704-aaaa"), Some(&env.other))).await.status(), StatusCode::NOT_FOUND);
+        assert_eq!(send(&env, page("/shared", None)).await.status(), StatusCode::SEE_OTHER);
+        assert!(!text(send(&env, page("/shared", Some(&env.tim))).await).await.contains("Picnic"), "not 'shared with' yourself");
+
+        // Grandma's link works without signing in, for the same story only.
+        let r = send(&env, page(&format!("/s/{token}"), None)).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_eq!(r.headers()[header::REFERRER_POLICY], "no-referrer");
+        let body = text(r).await;
+        assert!(body.contains("Stories from Tim") && body.contains("For Grandma") && body.contains("Picnic") && !body.contains("Secret"));
+        assert!(!body.contains("Sign out"), "no account menu");
+        assert_eq!(text(send(&env, page(&format!("/s/{token}/photos/0705-bbbb?size=preview"), None)).await).await, "preview:0705-bbbb");
+        assert_eq!(send(&env, page(&format!("/s/{token}/photos/0704-aaaa"), None)).await.status(), StatusCode::NOT_FOUND);
+        assert_eq!(send(&env, page(&format!("/s/{}", "0".repeat(64)), None)).await.status(), StatusCode::NOT_FOUND);
+
+        // Removing Grandma kills her link; deleting the group unshares the story.
+        let grandma = groups[0].members[1].id.clone();
+        send(&env, form(&format!("/groups/{g}/members/{grandma}/delete"), &env.tim, "")).await;
+        assert_eq!(send(&env, page(&format!("/s/{token}"), None)).await.status(), StatusCode::NOT_FOUND);
+        let r = send(&env, form(&format!("/groups/{g}/delete"), &env.tim, "")).await;
+        assert_eq!(location(&r), "/groups");
+        assert!(!text(send(&env, page("/shared", Some(&env.other))).await).await.contains("Picnic"));
     }
 }

@@ -81,6 +81,7 @@ pub fn clean(date: &str, title: &str, story: &str, photos: &[String], latest: &s
         date: date.to_string(),
         title: title.trim().chars().take(200).collect(),
         photos: ph,
+        shared_with: Vec::new(),
         story: story.replace("\r\n", "\n").trim().to_string(),
     })
 }

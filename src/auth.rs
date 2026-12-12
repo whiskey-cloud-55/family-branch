@@ -237,6 +237,7 @@ pub async fn disconnect(
     }
     let _ = db::delete_sessions_for(&conn(&s), &account.immich_user_id);
     let _ = db::delete_feeds_for(&conn(&s), &account.immich_user_id);
+    let _ = db::delete_share_links_for(&conn(&s), &account.immich_user_id);
     info!("user {} disconnected", account.immich_user_id);
     redirect_with_cookie("/login", cookie("", 0, s.cookie_secure))
 }

@@ -24,7 +24,7 @@ use std::collections::HashMap;
 use tracing::{info, warn};
 
 /// The server's address as the browser used it, for building links.
-fn base_url(s: &AppState, headers: &HeaderMap) -> String {
+pub(crate) fn base_url(s: &AppState, headers: &HeaderMap) -> String {
     let host = headers
         .get(header::HOST)
         .and_then(|h| h.to_str().ok())

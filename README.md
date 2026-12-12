@@ -23,8 +23,9 @@ Built for other people to run, so no secret is hand-edited into an `.env`.
   - *By link, for relatives without an Immich account* (built second): an unguessable link, read-only, with expiry and one-click revoke. The link acts as a password, so it shows only the shared tree and its face thumbnails, and every link is listed for the owner.
   - *What a share includes* (decided 2026-12-08): each share is set to one of three modes: **share everything**, **share nothing** (off, without deleting the share), or **select what to share**. Applies to both kinds of share. "Select" picks on two axes (decided 2026-12-08): **which people or branches** (e.g. one side of the family, or hiding specific people) and **which kinds of information** about them (names, relationships, faces, contact details, journal entries). Default (decided 2026-12-08): a new share starts as "select" with names, relationships and faces on, contact details and journal off.
   - *Private fields* (decided 2026-12-08): the owner can mark a field (e.g. Birthday) private. A private field is never shown to anyone but the owner, in every share and every mode, including "share everything". It is checked last, so no share setting can override it. Two levels, both supported: a field can be private **for everyone** (e.g. every Birthday) or **for one person** (e.g. only Grandma's address). A field is hidden if it is private at either level.
-- **Groups (decided 2026-12-11, replaces the per-share modes above; not built yet):** sharing works like Google+ circles. You make named groups ("Close family", "Cousins") and share things with groups.
-  - *Members:* both kinds above. Family with an Immich account on the same server sign in and see what's shared with them; family without one get a private link per group (shown once, revocable, like the birthday calendar links).
+- **Groups (decided 2026-12-11, replaces the per-share modes above; journal sharing built 2026-12-11):** sharing works like Google+ circles. You make named groups ("Close family", "Cousins") and share things with groups.
+  - *Members:* both kinds above. Family with an Immich account on the same server sign in and see what's shared with them under **Shared** (`/shared`); they can be added once they've signed in to Family Branch (Immich's user list needs `user.read`, which the key doesn't have). Family without one get a private link **per member** (`/s/<token>`, not per group, so one relative can be cut off alone): shown once, replaceable, only its SHA-256 stored (`share_link` table), dead when they're removed from the group, the group is deleted, or the owner disconnects.
+  - *Built (2026-12-11):* `/groups` (make, rename, delete groups; add an account or a relative; new link; remove), a "Who can see this" tick list on each journal entry, `/shared` and `/s/<token>`. Photos in shared stories are fetched with the sharer's key, and only for photos in a story shared with that viewer. Not yet: sharing the tree and contact details per group.
   - *What's shared:* each thing picks its groups: the tree (names, relationships, faces), contact details, and each journal entry on its own. Private fields stay private to the owner whatever the groups say (checked last, as above).
   - *Journal entries default to only you* until you pick groups for them.
   - *Journal lives on the person pages* (decided 2026-12-11): a Journal tab on each person with their calendar and stories; the top-bar Journal page goes away.
@@ -54,8 +55,9 @@ Family data is plain markdown with YAML front matter (`src/store.rs`), so it can
 ```text
 data/trees/<immich user id>/          (TREES_DIR, default: trees/ beside the database)
   tree.md                             root: <your person id>; private_kinds: [...]; notes below
+  groups.md                           sharing groups: id, name, members (id, name, user: <immich user id> or none)
   people/<person guid>/person.md      one folder per person
-  people/<person guid>/journal/<entry guid>.md   one file per story
+  people/<person guid>/journal/<entry guid>.md   one file per story; shared_with: [group ids] (none = only you)
 ```
 
 `person.md` front matter: `name`, `me` (the owner), `immich_person_id`, `source` (contact match key), `parents`, `partners`, `siblings` (person ids), and `details` (each `kind`, optional `label`, `value`, `private`, `typed`). Everything below the front matter is free notes, kept as written.

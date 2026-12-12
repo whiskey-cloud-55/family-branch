@@ -99,7 +99,7 @@ The problem it solves: a Contacts export is the whole address book, but a family
 
 ## Phone nav and My Profile (2026-12-11)
 
-- The phone bottom bar is now three tabs: Home, Tree, Journal. People is hidden there.
+- The phone bottom bar is now three tabs: Home, Tree, Shared (the old Journal tab became Shared on 2026-12-11, see below). People is hidden there.
 - On My Profile (your own person page) a top nav with a People pill sits above the name. Other people's pages have no such nav, so on a phone the way back to People is Home, My Profile or search. Desktop still shows People in the header.
 - Verified as static renders at 1280px and 375px with sample data. The Rust was not compiled or tested (no toolchain, Docker blocked): run `cargo test`.
 
@@ -115,3 +115,10 @@ One person's photos from the Immich face they're linked to, newest first, groupe
 ## Not designed yet
 
 Nothing on the original list. Open questions for later: person-page redesign and sharing circles (with the Coding session).
+
+## Journal moved and Shared added (2026-12-11, built by the Coding session; not designed or phone-checked by design)
+
+- The top-bar Journal link is now Shared (`/shared`): stories other people shared with you. Header nav: Home / Tree / People / Shared.
+- Each person's journal calendar lives on their own page at `/people/{id}/journal`; `/journal` redirects to your own. Groups (sharing circles) are in `src/groups.rs` and `src/groups_web.rs`.
+- Earlier sections above that say "Journal tab" or `/journal` describe the old layout.
+- Still to review for design: Shared page, groups screens, journal on person pages, at 1280px and 375px.

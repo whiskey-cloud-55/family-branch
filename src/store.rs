@@ -6,7 +6,8 @@
 //! <TREES_DIR>/<immich user id>/
 //!   tree.md                     root person, private-for-everyone kinds; notes below
 //!   people/<person id>/person.md  name, Immich face, parents/partners/siblings, details; notes below
-//!   people/<person id>/journal/<entry id>.md  date, title, Immich photos; the story below
+//!   people/<person id>/journal/<entry id>.md  date, title, Immich photos, groups it's shared with; the story below
+//!   groups.md                   sharing groups and their members (`groups`)
 //! ```
 //!
 //! Person ids are Family Branch's own GUIDs, not Immich's: not everyone has a face
@@ -133,9 +134,47 @@ pub struct EntryDoc {
     /// Immich asset ids, in the order chosen.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub photos: Vec<String>,
+    /// Ids of the groups that can read it (`groups.md`). Empty: only the owner.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shared_with: Vec<String>,
     /// The story: markdown below the front matter.
     #[serde(skip)]
     pub story: String,
+}
+
+/// `groups.md`: who the owner shares with, like Google+ circles.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct GroupsDoc {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<GroupDoc>,
+    #[serde(skip)]
+    pub notes: String,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct GroupDoc {
+    /// A GUID.
+    #[serde(deserialize_with = "scalar")]
+    pub id: String,
+    #[serde(deserialize_with = "scalar")]
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub members: Vec<MemberDoc>,
+}
+
+/// Someone in a group: an Immich account on this server (`user`), who signs in
+/// to see what's shared, or a relative without one, who gets a private link
+/// (its hash is in the database, never here).
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct MemberDoc {
+    /// A GUID.
+    #[serde(deserialize_with = "scalar")]
+    pub id: String,
+    #[serde(deserialize_with = "scalar")]
+    pub name: String,
+    /// Their Immich user id; none for a link-only relative.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user: Option<String>,
 }
 
 /// A real calendar day written as `YYYY-MM-DD`.
@@ -387,6 +426,15 @@ impl Store {
                 }
             }
         }
+        // Everything else in the tree folder (groups.md, files added by hand) stays.
+        if let Ok(rd) = fs::read_dir(&dest) {
+            for item in rd.flatten() {
+                let n = item.file_name();
+                if n != "tree.md" && n != "people" && !staged.join(&n).exists() {
+                    fs::rename(item.path(), staged.join(&n))?;
+                }
+            }
+        }
         let old = self.root.join(format!(".{owner}.old"));
         let _ = fs::remove_dir_all(&old);
         fs::rename(&dest, &old)?;
@@ -424,6 +472,36 @@ impl Store {
         }
         out.sort();
         Ok(out)
+    }
+
+    /// The owner's groups; none if there's no `groups.md` yet. Groups or members
+    /// without a GUID id are skipped (and logged).
+    pub fn load_groups(&self, owner: &str) -> Result<GroupsDoc> {
+        let path = self.owner_dir(owner)?.join("groups.md");
+        let text = match fs::read_to_string(&path) {
+            Ok(t) => t,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(GroupsDoc::default()),
+            Err(e) => return Err(e.into()),
+        };
+        let (mut doc, notes): (GroupsDoc, String) = parse(&text)?;
+        doc.notes = notes;
+        doc.groups.retain(|g| {
+            let ok = is_guid(&g.id);
+            if !ok {
+                warn!("skipping group {:?} in {owner}/groups.md: id is not a GUID", g.name);
+            }
+            ok
+        });
+        for g in &mut doc.groups {
+            g.members.retain(|m| is_guid(&m.id) && m.user.as_deref().is_none_or(crate::immich::valid_id));
+        }
+        Ok(doc)
+    }
+
+    pub fn save_groups(&self, owner: &str, doc: &GroupsDoc) -> Result<()> {
+        let path = self.owner_dir(owner)?.join("groups.md");
+        write_atomic(&path, &render(doc, &doc.notes)?)?;
+        Ok(())
     }
 
     fn journal_dir(&self, owner: &str, person: &str) -> Result<PathBuf> {
@@ -527,7 +605,8 @@ mod tests {
         assert!(st.load_journal(TIM, &p).unwrap().is_empty());
         let a = new_person_id(|_| false);
         let b = new_person_id(|_| false);
-        let doc = EntryDoc { date: "2026-07-04".into(), title: "Fireworks".into(), photos: vec!["0d1c-aa".into()], story: "We watched from the hill.".into() };
+        let g = new_person_id(|_| false);
+        let doc = EntryDoc { date: "2026-07-04".into(), title: "Fireworks".into(), photos: vec!["0d1c-aa".into()], shared_with: vec![g], story: "We watched from the hill.".into() };
         st.save_entry(TIM, &p, &a, &doc).unwrap();
         st.save_entry(TIM, &p, &b, &EntryDoc { date: "2026-12-25".into(), ..Default::default() }).unwrap();
         let dir = st.journal_dir(TIM, &p).unwrap();
@@ -542,6 +621,36 @@ mod tests {
         assert!(st.delete_entry(TIM, &p, &a).unwrap());
         assert!(!st.delete_entry(TIM, &p, &a).unwrap());
         assert!(st.load_journal(TIM, "../x").is_err());
+    }
+
+    #[test]
+    fn groups_round_trip_and_survive_replacing_the_tree() {
+        let st = temp_store("groups");
+        assert!(st.load_groups(TIM).unwrap().groups.is_empty());
+        let me = new_person_id(|_| false);
+        st.save_person(TIM, &me, &PersonDoc { name: "Me".into(), ..Default::default() }).unwrap();
+        let doc = GroupsDoc {
+            groups: vec![GroupDoc {
+                id: new_person_id(|_| false),
+                name: "Close family".into(),
+                members: vec![
+                    MemberDoc { id: new_person_id(|_| false), name: "Avery".into(), user: Some("2222bbbb-0000-0000-0000-000000000002".into()) },
+                    MemberDoc { id: new_person_id(|_| false), name: "Grandma".into(), user: None },
+                ],
+            }],
+            notes: "Kept by hand.\n".into(),
+        };
+        st.save_groups(TIM, &doc).unwrap();
+        assert_eq!(st.load_groups(TIM).unwrap(), doc);
+        let fam = st.load(TIM).unwrap();
+        st.replace_family(TIM, &fam, &Default::default()).unwrap();
+        assert_eq!(st.load_groups(TIM).unwrap(), doc, "groups.md is kept when the tree is rewritten");
+        // Hand-edited oddities are dropped, not trusted.
+        let dir = st.root.join(TIM);
+        fs::write(dir.join("groups.md"), "---\ngroups:\n  - id: ../x\n    name: Bad\n  - id: 3f2c9a1e-8b4d-4c6f-9a21-5d7e0b1c2f34\n    name: Ok\n    members:\n      - id: nope\n        name: X\n---\n").unwrap();
+        let g = st.load_groups(TIM).unwrap();
+        assert_eq!(g.groups.len(), 1);
+        assert!(g.groups[0].members.is_empty());
     }
 
     #[test]
