@@ -1,4 +1,6 @@
 mod auth;
+mod calendar;
+mod calendar_web;
 mod db;
 mod immich;
 mod journal;
@@ -54,10 +56,16 @@ pub fn router(state: AppState) -> Router {
         .route("/people/{id}/me", post(people_web::claim_me))
         .route("/people/{id}/immich/unlink", post(people_web::unlink_face))
         .route("/people/{id}/relationships", post(people_web::add_relationship))
+        .route("/people/{id}/relatives/new", get(people_web::add_relative_page))
+        .route("/people/{id}/relatives", post(people_web::add_relative))
         .route("/people/{id}/relationships/delete", post(people_web::delete_relationship))
         .route("/immich/people/{id}/thumbnail", get(people_web::face_thumbnail))
         // Whole address-book exports carry photos, so allow large uploads here only.
         .route("/import", post(people_web::import).layer(DefaultBodyLimit::max(64 * 1024 * 1024)))
+        .route("/people/import", get(people_web::import_page))
+        .route("/people/{id}/photos", get(people_web::photos))
+        .route("/people/import/preview", post(people_web::import_preview).layer(DefaultBodyLimit::max(64 * 1024 * 1024)))
+        .route("/people/import/confirm", post(people_web::import_confirm))
         .route("/people/{id}/fields/{field}/private", post(people_web::toggle_field))
         .route("/people/{id}/fields/{field}/delete", post(people_web::delete_field))
         .route("/people/new", post(people_web::add_person))
@@ -69,6 +77,10 @@ pub fn router(state: AppState) -> Router {
         .route("/journal/{person}/{entry}/edit", get(journal_web::edit))
         .route("/journal/{person}/{entry}/delete", post(journal_web::delete))
         .route("/immich/assets/{id}/thumbnail", get(journal_web::asset_thumbnail))
+        .route("/calendar", get(calendar_web::settings))
+        .route("/calendar/links", post(calendar_web::make_link))
+        .route("/calendar/links/{person}/delete", post(calendar_web::delete_link))
+        .route("/calendar/{file}", get(calendar_web::feed))
         .route("/health", get(health))
         .route("/immich/ping", get(immich_ping))
         .with_state(state)

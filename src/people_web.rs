@@ -112,11 +112,8 @@ fn summary_text(sum: &people::ImportSummary) -> String {
     out
 }
 
-pub async fn import(State(s): State<AppState>, headers: HeaderMap, mut mp: Multipart) -> Response {
-    let a = match signed_in(&s, &headers) {
-        Ok(a) => a,
-        Err(r) => return r,
-    };
+/// The vCards in every "file" part of an upload.
+async fn read_cards(mp: &mut Multipart) -> Result<Vec<vcard::Card>, Response> {
     let mut cards = Vec::new();
     loop {
         match mp.next_field().await {
@@ -126,13 +123,27 @@ pub async fn import(State(s): State<AppState>, headers: HeaderMap, mut mp: Multi
                 }
                 match field.bytes().await {
                     Ok(bytes) => cards.extend(vcard::parse(&String::from_utf8_lossy(&bytes))),
-                    Err(e) => return (StatusCode::BAD_REQUEST, format!("Upload failed: {e}")).into_response(),
+                    Err(e) => return Err((StatusCode::BAD_REQUEST, format!("Upload failed: {e}")).into_response()),
                 }
             }
             Ok(None) => break,
-            Err(e) => return (StatusCode::BAD_REQUEST, format!("Upload failed: {e}")).into_response(),
+            Err(e) => return Err((StatusCode::BAD_REQUEST, format!("Upload failed: {e}")).into_response()),
         }
     }
+    Ok(cards)
+}
+
+/// Imports every contact in the upload at once. The People page now goes through the review
+/// steps below instead; this stays for scripts and tests.
+pub async fn import(State(s): State<AppState>, headers: HeaderMap, mut mp: Multipart) -> Response {
+    let a = match signed_in(&s, &headers) {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let cards = match read_cards(&mut mp).await {
+        Ok(c) => c,
+        Err(r) => return r,
+    };
     if cards.is_empty() {
         return render(
             &s,
@@ -155,6 +166,143 @@ pub async fn import(State(s): State<AppState>, headers: HeaderMap, mut mp: Multi
             render(&s, &a, Some("The import failed; nothing was changed."), StatusCode::INTERNAL_SERVER_ERROR)
         }
     }
+}
+
+/// An upload waiting for the user to pick who to import.
+struct Pending {
+    owner: String,
+    cards: Vec<vcard::Card>,
+    at: std::time::Instant,
+}
+
+const PENDING_TTL: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+
+/// Uploads between the review step and the confirm step, by token. Memory only: a restart means
+/// uploading again. Photos are never kept (the parser drops them), so these stay small.
+fn pending() -> &'static std::sync::Mutex<HashMap<String, Pending>> {
+    static P: std::sync::OnceLock<std::sync::Mutex<HashMap<String, Pending>>> = std::sync::OnceLock::new();
+    P.get_or_init(Default::default)
+}
+
+/// Keep `cards` for `owner` (replacing their earlier upload) and return its token.
+fn stash(owner: &str, cards: Vec<vcard::Card>) -> String {
+    let mut buf = [0u8; 16];
+    getrandom::getrandom(&mut buf).expect("system random");
+    let token: String = buf.iter().map(|b| format!("{b:02x}")).collect();
+    let mut p = pending().lock().unwrap_or_else(|e| e.into_inner());
+    p.retain(|_, v| v.at.elapsed() < PENDING_TTL && v.owner != owner);
+    p.insert(token.clone(), Pending { owner: owner.to_string(), cards, at: std::time::Instant::now() });
+    token
+}
+
+fn pending_cards(owner: &str, token: &str) -> Option<Vec<vcard::Card>> {
+    let p = pending().lock().unwrap_or_else(|e| e.into_inner());
+    p.get(token).filter(|v| v.owner == owner && v.at.elapsed() < PENDING_TTL).map(|v| v.cards.clone())
+}
+
+fn pending_drop(token: &str) {
+    pending().lock().unwrap_or_else(|e| e.into_inner()).remove(token);
+}
+
+/// Step 1: how to export, and where to upload.
+pub async fn import_page(State(s): State<AppState>, headers: HeaderMap) -> Response {
+    match signed_in(&s, &headers) {
+        Ok(a) => Html(pages::import_page(&account_menu(&s, &a), None)).into_response(),
+        Err(r) => r,
+    }
+}
+
+/// Step 2: read the upload and show every contact with a tick box. Nothing is added yet.
+pub async fn import_preview(State(s): State<AppState>, headers: HeaderMap, mut mp: Multipart) -> Response {
+    let a = match signed_in(&s, &headers) {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let owner = &a.immich_user_id;
+    let menu = account_menu(&s, &a);
+    let cards = match read_cards(&mut mp).await {
+        Ok(c) => c,
+        Err(r) => return r,
+    };
+    if cards.is_empty() {
+        let msg = "No contacts found in that file. In Contacts, select people and choose File → Export → Export vCard.";
+        return (StatusCode::BAD_REQUEST, Html(pages::import_page(&menu, Some(msg)))).into_response();
+    }
+    let rows = match people::plan_import(&s.people, owner, &cards) {
+        Ok(r) => r,
+        Err(e) => {
+            warn!("planning import for {owner} failed: {e}");
+            return (StatusCode::INTERNAL_SERVER_ERROR, "Couldn't read your people.").into_response();
+        }
+    };
+    let token = stash(owner, cards);
+    let view = pages::ImportReview { token: &token, rows: &rows, notice: None, ticked: None };
+    Html(pages::import_review(&menu, &view)).into_response()
+}
+
+/// Step 3: import only the ticked contacts, then say what happened.
+pub async fn import_confirm(State(s): State<AppState>, headers: HeaderMap, Form(pairs): Form<Vec<(String, String)>>) -> Response {
+    let a = match signed_in(&s, &headers) {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let owner = &a.immich_user_id;
+    let menu = account_menu(&s, &a);
+    let mut token = String::new();
+    let mut picks: std::collections::HashSet<usize> = std::collections::HashSet::new();
+    for (k, v) in pairs {
+        match k.as_str() {
+            "token" => token = v,
+            "pick" => {
+                if let Ok(i) = v.parse::<usize>() {
+                    picks.insert(i);
+                }
+            }
+            _ => {}
+        }
+    }
+    let Some(cards) = pending_cards(owner, &token) else {
+        let msg = "That upload has expired. Choose the file again.";
+        return (StatusCode::GONE, Html(pages::import_page(&menu, Some(msg)))).into_response();
+    };
+    let rows = match people::plan_import(&s.people, owner, &cards) {
+        Ok(r) => r,
+        Err(e) => {
+            warn!("planning import for {owner} failed: {e}");
+            return (StatusCode::INTERNAL_SERVER_ERROR, "Couldn't read your people.").into_response();
+        }
+    };
+    // Only cards that exist and have a name can be imported.
+    picks.retain(|i| rows.get(*i).is_some_and(|r| r.name.is_some()));
+    if picks.is_empty() {
+        let view = pages::ImportReview { token: &token, rows: &rows, notice: Some("Tick at least one person to import."), ticked: Some(&picks) };
+        return (StatusCode::BAD_REQUEST, Html(pages::import_review(&menu, &view))).into_response();
+    }
+    let chosen: Vec<vcard::Card> = cards.into_iter().enumerate().filter(|(i, _)| picks.contains(i)).map(|(_, c)| c).collect();
+    let sum = match people::import_cards(&s.people, owner, &chosen) {
+        Ok(sum) => sum,
+        Err(e) => {
+            warn!("import for {owner} failed: {e}");
+            return (StatusCode::INTERNAL_SERVER_ERROR, "The import failed; nothing was changed.").into_response();
+        }
+    };
+    pending_drop(&token);
+    info!("user {owner} imported contacts: {} new, {} updated", sum.created, sum.updated);
+    let list = people::list_people(&s.people, owner).unwrap_or_default();
+    let added: Vec<(&str, &str)> = sum
+        .added
+        .iter()
+        .take(10)
+        .filter_map(|id| list.iter().find(|p| &p.id == id))
+        .map(|p| (p.id.as_str(), p.display_name.as_str()))
+        .collect();
+    let view = pages::ImportDone {
+        created: sum.created,
+        updated: sum.updated,
+        added,
+        ignored: sum.ignored.iter().map(|(k, n)| (k.as_str(), *n)).collect(),
+    };
+    Html(pages::import_done(&menu, &view)).into_response()
 }
 
 pub async fn toggle_field(
@@ -303,14 +451,21 @@ pub async fn home(State(s): State<AppState>, headers: HeaderMap) -> Response {
         Ok(a) => a,
         Err(r) => return r,
     };
-    let list = match people::ensure_self(&s.people, &a.immich_user_id, &a.name)
-        .and_then(|_| people::list_people(&s.people, &a.immich_user_id))
-    {
-        Ok(l) => l,
+    let owner = &a.immich_user_id;
+    // `ensure_self` returns whoever the account has claimed as "me" (see "This is me").
+    let loaded = people::ensure_self(&s.people, owner, &a.name).and_then(|me| {
+        Ok((me.clone(), people::list_people(&s.people, owner)?, people::relationships(&s.people, owner)?, crate::journal::entries(&s.people, owner, Some(&me))?))
+    });
+    let (me_id, list, rels, mut mine) = match loaded {
+        Ok(x) => x,
         Err(e) => {
-            warn!("loading home for {} failed: {e}", a.immich_user_id);
+            warn!("loading home for {owner} failed: {e}");
             return (StatusCode::INTERNAL_SERVER_ERROR, "Couldn't load your people.").into_response();
         }
+    };
+    let Some(me) = list.iter().find(|p| p.id == me_id) else {
+        warn!("home for {owner}: self {me_id} missing from the people list");
+        return (StatusCode::INTERNAL_SERVER_ERROR, "Couldn't load your people.").into_response();
     };
     let faces = match user_key(&s, &a) {
         Some(k) if !s.immich_url.is_empty() => immich::list_people(&s.http, &s.immich_url, &k).await.map_err(|e| {
@@ -326,11 +481,20 @@ pub async fn home(State(s): State<AppState>, headers: HeaderMap) -> Response {
         }
         Err(e) => (Vec::new(), 0, Some(e.clone())),
     };
+    // Entries come oldest first: newest three, newest first.
+    mine.reverse();
+    mine.truncate(3);
+    let (y, m, d) = tree::today();
     let view = pages::HomeView {
+        me,
+        family: pages::immediate_family(&me_id, &list, &rels),
+        recent: mine,
+        today: format!("{y:04}-{m:02}-{d:02}"),
+        others: list.len() > 1,
         suggestions,
         open_faces,
         faces_error,
-        upcoming: pages::upcoming_birthdays(&list, tree::today(), 60),
+        upcoming: pages::upcoming_birthdays(&list, (y, m, d), 60),
     };
     Html(pages::home_page(&account_menu(&s, &a), &view)).into_response()
 }
@@ -404,6 +568,42 @@ pub async fn person(State(s): State<AppState>, headers: HeaderMap, Path(id): Pat
         Ok(a) => render_person(&s, &a, &id, None, StatusCode::OK).await,
         Err(r) => r,
     }
+}
+
+#[derive(Deserialize, Default)]
+pub struct PhotosQuery {
+    pub n: Option<usize>,
+}
+
+/// Photos of one person, from the face they're linked to in Immich.
+pub async fn photos(State(s): State<AppState>, headers: HeaderMap, Path(id): Path<String>, Query(q): Query<PhotosQuery>) -> Response {
+    let a = match signed_in(&s, &headers) {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let person = match people::get_person(&s.people, &a.immich_user_id, &id) {
+        Ok(Some(p)) => p,
+        Ok(None) => return (StatusCode::NOT_FOUND, "No such person.").into_response(),
+        Err(e) => {
+            warn!("loading person {id} failed: {e}");
+            return (StatusCode::INTERNAL_SERVER_ERROR, "Couldn't load that person.").into_response();
+        }
+    };
+    let step = pages::PHOTOS_STEP;
+    let asked = (q.n.unwrap_or(step).clamp(step, pages::PHOTOS_MAX) / step).max(1) * step;
+    let state = match (user_key(&s, &a).filter(|_| !s.immich_url.is_empty()), &person.immich_person_id) {
+        (None, _) => pages::PhotosState::NoImmich,
+        (Some(_), None) => pages::PhotosState::NotLinked,
+        (Some(key), Some(iid)) => match immich::search_photos(&s.http, &s.immich_url, &key, immich::PhotoSearch::Person(iid), asked).await {
+            Ok(list) => pages::PhotosState::Loaded(list),
+            Err(e) => {
+                warn!("loading photos of {id} failed: {e}");
+                pages::PhotosState::Failed
+            }
+        },
+    };
+    let view = pages::PhotosView { person: &person, state, asked };
+    Html(pages::photos_page(&account_menu(&s, &a), &view)).into_response()
 }
 
 pub async fn link_face(
@@ -495,6 +695,144 @@ pub async fn add_relationship(
         }
         Err(e) => {
             warn!("adding relationship for {id} failed: {e}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+#[derive(Deserialize)]
+pub struct RelativeQuery {
+    #[serde(rename = "as")]
+    kind: Option<String>,
+    q: Option<String>,
+    /// The person just added, to confirm it.
+    added: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct RelativeForm {
+    #[serde(rename = "as", default)]
+    kind: String,
+    /// An existing person to link, or empty to make one from `name`.
+    #[serde(default)]
+    other: String,
+    #[serde(default)]
+    name: String,
+}
+
+/// "Add a relative" page for `id`: step 1 picks the kind, step 2 picks or creates the person.
+async fn render_relative(
+    s: &AppState,
+    a: &db::Account,
+    id: &str,
+    kind: Option<&str>,
+    q: &str,
+    added: Option<&str>,
+    notice: Option<&str>,
+    status: StatusCode,
+) -> Response {
+    let owner = &a.immich_user_id;
+    let loaded = people::ensure_self(&s.people, owner, &a.name)
+        .and_then(|_| Ok((people::list_people(&s.people, owner)?, people::relationships(&s.people, owner)?)));
+    let (list, rels) = match loaded {
+        Ok(x) => x,
+        Err(e) => {
+            warn!("loading add-relative for {owner} failed: {e}");
+            return (StatusCode::INTERNAL_SERVER_ERROR, "Couldn't load your people.").into_response();
+        }
+    };
+    let Some(anchor) = list.iter().find(|p| p.id == id) else {
+        return (StatusCode::NOT_FOUND, "No such person.").into_response();
+    };
+    // Only the four known kinds; anything else shows step 1 again.
+    let kind = kind.and_then(people::Relation::parse).map(people::Relation::phrase);
+    // Anyone already linked to them, in any way, is left out: those pairs can't be linked twice.
+    let linked: std::collections::HashSet<String> = rels.iter().filter_map(|r| r.from_side(id)).map(|(o, _)| o).collect();
+    let needle = q.trim().to_lowercase();
+    let mut matches: Vec<&people::PersonView> = list
+        .iter()
+        .filter(|p| p.id != id && !linked.contains(&p.id))
+        .filter(|p| needle.is_empty() || p.display_name.to_lowercase().contains(&needle))
+        .collect();
+    matches.sort_by(|a, b| a.display_name.to_lowercase().cmp(&b.display_name.to_lowercase()).then_with(|| a.id.cmp(&b.id)));
+    let matched = matches.len();
+    matches.truncate(pages::RELATIVE_CANDIDATES);
+    // "Theo is now Tim's child." for the person just added.
+    let added = added.and_then(|pid| list.iter().find(|p| p.id == pid)).map(|p| {
+        let how = kind.unwrap_or("relative");
+        format!("{} is now {}'s {how}.", p.display_name, anchor.display_name)
+    });
+    let view = pages::RelativeView { anchor, kind, q, candidates: matches, matched, added, notice };
+    (status, Html(pages::add_relative_page(&account_menu(s, a), &view))).into_response()
+}
+
+pub async fn add_relative_page(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Query(q): Query<RelativeQuery>,
+) -> Response {
+    match signed_in(&s, &headers) {
+        Ok(a) => {
+            render_relative(&s, &a, &id, q.kind.as_deref(), q.q.as_deref().unwrap_or(""), q.added.as_deref(), None, StatusCode::OK).await
+        }
+        Err(r) => r,
+    }
+}
+
+/// Link an existing person, or a new one made from `name`, as `id`'s parent, partner, child or
+/// sibling. "Who is Tim's parent?" means the chosen person is the parent: they are linked as
+/// "`other` is the parent of `id`".
+pub async fn add_relative(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Form(f): Form<RelativeForm>,
+) -> Response {
+    let a = match signed_in(&s, &headers) {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let owner = &a.immich_user_id;
+    let Some(relation) = people::Relation::parse(&f.kind) else {
+        return render_relative(&s, &a, &id, None, "", None, Some("Pick how they're related first."), StatusCode::BAD_REQUEST).await;
+    };
+    let kind = relation.phrase();
+    match people::get_person(&s.people, owner, &id) {
+        Ok(Some(_)) => {}
+        Ok(None) => return (StatusCode::NOT_FOUND, "No such person.").into_response(),
+        Err(e) => {
+            warn!("add relative for {id} failed: {e}");
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
+    }
+    let other = if !f.other.trim().is_empty() {
+        f.other.trim().to_string()
+    } else {
+        match people::add_person(&s.people, owner, &f.name) {
+            Ok(Some(new_id)) => new_id,
+            Ok(None) => {
+                return render_relative(&s, &a, &id, Some(kind), "", None, Some("Enter a name (up to 200 characters)."), StatusCode::BAD_REQUEST).await;
+            }
+            Err(e) => {
+                warn!("adding a person for {id} failed: {e}");
+                return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+            }
+        }
+    };
+    match people::add_relationship(&s.people, owner, &other, relation, &id) {
+        Ok(people::RelResult::Added) | Ok(people::RelResult::AlreadyThere) => {
+            Redirect::to(&format!("/people/{id}/relatives/new?as={kind}&added={other}")).into_response()
+        }
+        Ok(people::RelResult::Contradicts) => {
+            let msg = "Those two are already linked in a way that conflicts (for example, a parent can't also be a partner). Remove that link first.";
+            render_relative(&s, &a, &id, Some(kind), "", None, Some(msg), StatusCode::CONFLICT).await
+        }
+        Ok(people::RelResult::Invalid) => {
+            render_relative(&s, &a, &id, Some(kind), "", None, Some("Pick someone from your tree."), StatusCode::BAD_REQUEST).await
+        }
+        Err(e) => {
+            warn!("adding relative for {id} failed: {e}");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }
@@ -745,7 +1083,7 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         assert_eq!(r.status(), StatusCode::OK);
         let body = text(r).await;
         assert!(body.contains("Family tree") && body.contains("<b>Tim</b>") && body.contains("You"));
-        assert!(body.contains("Your tree starts with you"));
+        assert!(body.contains("Your tree starts with you") && body.contains(r##"href="/people#add-people""##));
     }
 
     #[tokio::test]
@@ -757,6 +1095,7 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         // Before: not connected.
         let body = text(send(&env, page("/tree", Some(&env.tim))).await).await;
         assert!(body.contains("Not connected to you yet"));
+        assert!(body.contains("You have 1 person but none are connected yet"));
         let r = send(&env, form(&format!("/people/{avery}/relationships"), &env.tim, &format!("relation=child&other={me}"))).await;
         assert_eq!(r.status(), StatusCode::SEE_OTHER);
         let body = text(send(&env, page("/tree", Some(&env.tim))).await).await;
@@ -964,7 +1303,9 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         let r = send(&env, page("/", Some(&env.tim))).await;
         assert_eq!(r.status(), StatusCode::OK);
         let body = text(r).await;
-        assert!(body.contains("Your family, rooted in your photos."));
+        // A brand-new tree is about you, with the intro and the three ways in.
+        assert!(body.contains("<h1>Tim</h1>") && body.contains("Open my profile") && body.contains("Three ways in"));
+        assert!(body.contains("No relatives added yet") && body.contains("No stories about you yet"));
         assert!(body.contains(r#"href="/tree""#) && body.contains("Coming up"));
         // Avery's name matches an unlinked Immich face; the unnamed one is counted, the hidden one isn't.
         assert!(body.contains("Faces to review") && body.contains("/immich/people/aaaa-1111/thumbnail"));
@@ -975,7 +1316,216 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         send(&env, form(&format!("/people/{avery}/immich"), &env.tim, "immich_person_id=aaaa-1111")).await;
         let body = text(send(&env, page("/", Some(&env.tim))).await).await;
         assert!(!body.contains(&format!(r#"href="/people/{avery}#immich""#)));
-        assert!(body.contains("No suggested matches right now"));
+        assert!(body.contains("No suggested matches"));
+    }
+
+    #[tokio::test]
+    async fn home_centres_on_whoever_you_claim_as_you() {
+        let env = setup("homeme");
+        send(&env, upload(&env.tim, CARD)).await;
+        let me = me_id(&env);
+        let avery = person_id(&env, TIM, "Avery Example");
+        send(&env, form(&format!("/people/{avery}/relationships"), &env.tim, &format!("relation=child&other={me}"))).await;
+        send(&env, form("/journal", &env.tim, &format!("person={me}&date=2026-07-04&title=My+day"))).await;
+        send(&env, form("/journal", &env.tim, &format!("person={avery}&date=2026-07-05&title=Her+day"))).await;
+        let body = text(send(&env, page("/", Some(&env.tim))).await).await;
+        assert!(body.contains("<h1>Tim</h1>") && !body.contains("Three ways in"));
+        // Immediate family with how they relate to you; only your own stories.
+        assert!(body.contains("Avery Example") && body.contains("Child · Born 2019"));
+        assert!(body.contains("My day") && !body.contains("Her day"));
+        assert!(body.contains(&format!("/journal?m=2026-07&amp;d=2026-07-04&amp;p={me}#e-")));
+        // Claim Avery as you: Home is about her, and Tim is her parent.
+        let r = send(&env, form(&format!("/people/{avery}/me"), &env.tim, "")).await;
+        assert_eq!(r.status(), StatusCode::SEE_OTHER);
+        let body = text(send(&env, page("/", Some(&env.tim))).await).await;
+        assert!(body.contains("<h1>Avery Example</h1>"));
+        assert!(body.contains("Parent") && body.contains("Her day") && !body.contains("My day"));
+    }
+
+    #[tokio::test]
+    async fn add_relative_picks_a_kind_then_a_person_or_a_new_name() {
+        let env = setup("addrel");
+        send(&env, upload(&env.tim, CARD)).await;
+        let me = me_id(&env);
+        let avery = person_id(&env, TIM, "Avery Example");
+        // Step 1 only: four kinds, no step 2 yet.
+        let body = text(send(&env, page(&format!("/people/{me}/relatives/new"), Some(&env.tim))).await).await;
+        assert!(body.contains("Add a relative") && body.contains("How are they related to Tim?"));
+        for k in ["Parent", "Partner", "Child", "Sibling"] {
+            assert!(body.contains(&format!("<b>{k}</b>")), "{k}");
+        }
+        assert!(!body.contains("Someone already in your tree"));
+        // An unknown kind is ignored; a real one shows step 2 with Avery to choose.
+        let body = text(send(&env, page(&format!("/people/{me}/relatives/new?as=cousin"), Some(&env.tim))).await).await;
+        assert!(!body.contains("Someone already in your tree"));
+        let body = text(send(&env, page(&format!("/people/{me}/relatives/new?as=child"), Some(&env.tim))).await).await;
+        assert!(body.contains("Who is Tim's child?") && body.contains("Someone already in your tree"));
+        assert!(body.contains(&format!(r#"name="other" value="{avery}""#)));
+        // Search is escaped and narrows the list.
+        let body = text(send(&env, page(&format!("/people/{me}/relatives/new?as=child&q=%3Cb%3E"), Some(&env.tim))).await).await;
+        assert!(body.contains(r#"value="&lt;b&gt;""#) && body.contains("No one matches"));
+        // Choose Avery as Tim's child: back to the page with a confirmation, and she is no longer offered.
+        let r = send(&env, form(&format!("/people/{me}/relatives"), &env.tim, &format!("as=child&other={avery}"))).await;
+        assert_eq!(r.status(), StatusCode::SEE_OTHER);
+        assert_eq!(location(&r), format!("/people/{me}/relatives/new?as=child&added={avery}"));
+        let body = text(send(&env, page(&location(&r), Some(&env.tim))).await).await;
+        assert!(body.contains("Avery Example is now Tim&#39;s child."));
+        assert!(!body.contains(&format!(r#"name="other" value="{avery}""#)));
+        let body = text(send(&env, page(&format!("/people/{avery}"), Some(&env.tim))).await).await;
+        assert!(body.contains("is the <strong>child</strong> of"));
+        // A new name makes a person and links them (Robin is Tim's partner).
+        let r = send(&env, form(&format!("/people/{me}/relatives"), &env.tim, "as=partner&name=Robin+Sample")).await;
+        assert_eq!(r.status(), StatusCode::SEE_OTHER);
+        let robin = person_id(&env, TIM, "Robin Sample");
+        assert_eq!(location(&r), format!("/people/{me}/relatives/new?as=partner&added={robin}"));
+        let body = text(send(&env, page(&format!("/people/{me}"), Some(&env.tim))).await).await;
+        assert!(body.contains("<strong>partner</strong>") && body.contains("Robin Sample"));
+    }
+
+    #[tokio::test]
+    async fn add_relative_rejects_bad_input() {
+        let env = setup("addrelbad");
+        send(&env, upload(&env.tim, CARD)).await;
+        let me = me_id(&env);
+        let avery = person_id(&env, TIM, "Avery Example");
+        let url = format!("/people/{me}/relatives");
+        assert_eq!(send(&env, form(&url, &env.tim, &format!("as=cousin&other={avery}"))).await.status(), StatusCode::BAD_REQUEST);
+        let r = send(&env, form(&url, &env.tim, "as=parent&name=++")).await;
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+        assert!(text(r).await.contains("Enter a name"));
+        // Not someone in your tree, and not yourself.
+        assert_eq!(send(&env, form(&url, &env.tim, "as=parent&other=nobody")).await.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(send(&env, form(&url, &env.tim, &format!("as=parent&other={me}"))).await.status(), StatusCode::BAD_REQUEST);
+        // Already parent and child: can't also be partners.
+        send(&env, form(&url, &env.tim, &format!("as=child&other={avery}"))).await;
+        assert_eq!(send(&env, form(&url, &env.tim, &format!("as=partner&other={avery}"))).await.status(), StatusCode::CONFLICT);
+        // Other people's trees and signed-out visitors don't get in.
+        assert_eq!(send(&env, page(&format!("/people/{me}/relatives/new"), Some(&env.other))).await.status(), StatusCode::NOT_FOUND);
+        assert_eq!(send(&env, form(&url, &env.other, "as=parent&name=Eve")).await.status(), StatusCode::NOT_FOUND);
+        assert_eq!(location(&send(&env, page(&format!("/people/{me}/relatives/new"), None)).await), "/login");
+    }
+
+    fn upload_to(uri: &str, cookie: &str, vcf: &str) -> Request<Body> {
+        let body = format!(
+            "--XyZ\r\nContent-Disposition: form-data; name=\"file\"; filename=\"c.vcf\"\r\nContent-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
+        );
+        Request::post(uri)
+            .header(header::CONTENT_TYPE, "multipart/form-data; boundary=XyZ")
+            .header(header::COOKIE, cookie)
+            .body(Body::from(body))
+            .unwrap()
+    }
+
+    fn token_in(body: &str) -> String {
+        let after = body.split(r#"name="token" value=""#).nth(1).expect("review page carries a token");
+        after.split('"').next().unwrap().to_string()
+    }
+
+    const ROBIN: &str = "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Robin Sample\r\nEMAIL:r@example.com\r\nEND:VCARD\r\n";
+    const NAMELESS: &str = "BEGIN:VCARD\r\nVERSION:3.0\r\nTEL:+1 555 010 0002\r\nEND:VCARD\r\n";
+
+    #[tokio::test]
+    async fn import_reviews_first_then_adds_only_the_ticked() {
+        let env = setup("importflow");
+        // Step 1.
+        let body = text(send(&env, page("/people/import", Some(&env.tim))).await).await;
+        assert!(body.contains("Export a vCard file") && body.contains(r#"action="/people/import/preview""#));
+        assert_eq!(location(&send(&env, page("/people/import", None)).await), "/login");
+        // Step 2: everyone is listed and ticked (a short list), nothing is added.
+        let r = send(&env, upload_to("/people/import/preview", &env.tim, &format!("{CARD}{ROBIN}{NAMELESS}"))).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        let body = text(r).await;
+        assert!(body.contains("Choose who to bring in") && body.contains("2 contacts found: 2 new, 0 already in your tree."));
+        assert!(body.contains("1 without a name"));
+        assert_eq!(body.matches(" checked>").count(), 2);
+        assert!(body.contains("Avery Example") && body.contains("Phone · Birthday") && body.contains("Robin Sample"));
+        let token = token_in(&body);
+        let all = text(send(&env, page("/people", Some(&env.tim))).await).await;
+        assert!(!all.contains("Robin Sample") && !all.contains("Avery Example"), "nothing is added until you confirm");
+        // Step 3: only Robin (index 1) is imported.
+        let r = send(&env, form("/people/import/confirm", &env.tim, &format!("token={token}&pick=1&pick=2&pick=99"))).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        let body = text(r).await;
+        assert!(body.contains("Contacts imported") && body.contains("<b>1</b><span>person added</span>") && body.contains("Robin Sample"));
+        let all = text(send(&env, page("/people", Some(&env.tim))).await).await;
+        assert!(all.contains("Robin Sample") && !all.contains("Avery Example"));
+        // The upload is used up.
+        let r = send(&env, form("/people/import/confirm", &env.tim, &format!("token={token}&pick=1"))).await;
+        assert_eq!(r.status(), StatusCode::GONE);
+        assert!(text(r).await.contains("expired"));
+    }
+
+    #[tokio::test]
+    async fn import_review_marks_updates_and_needs_a_tick() {
+        let env = setup("importtick");
+        send(&env, upload(&env.tim, ROBIN)).await;
+        let r = send(&env, upload_to("/people/import/preview", &env.tim, ROBIN)).await;
+        let body = text(r).await;
+        assert!(body.contains("1 contact found: 0 new, 1 already in your tree.") && body.contains("Updates existing"));
+        let token = token_in(&body);
+        // Nothing ticked: back to the list with a message, and the upload is kept.
+        let r = send(&env, form("/people/import/confirm", &env.tim, &format!("token={token}"))).await;
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+        assert!(text(r).await.contains("Tick at least one person"));
+        // Someone else can't use your upload.
+        let r = send(&env, form("/people/import/confirm", &env.other, &format!("token={token}&pick=0"))).await;
+        assert_eq!(r.status(), StatusCode::GONE);
+        let r = send(&env, form("/people/import/confirm", &env.tim, &format!("token={token}&pick=0"))).await;
+        assert!(text(r).await.contains("<b>0</b><span>people added</span>"));
+    }
+
+    #[tokio::test]
+    async fn a_big_address_book_starts_unticked_and_a_bad_file_is_refused() {
+        let env = setup("importbig");
+        let many: String = (0..41)
+            .map(|i| format!("BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Contact {i}\r\nEND:VCARD\r\n"))
+            .collect();
+        let body = text(send(&env, upload_to("/people/import/preview", &env.tim, &many)).await).await;
+        assert!(body.contains("41 contacts found") && body.contains("That's a lot of people"));
+        assert_eq!(body.matches(" checked>").count(), 0);
+        let r = send(&env, upload_to("/people/import/preview", &env.tim, "not a vcard")).await;
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+        assert!(text(r).await.contains("No contacts found"));
+    }
+
+    #[tokio::test]
+    async fn my_profile_has_the_people_link_up_top_and_others_do_not() {
+        let env = setup("profilenav");
+        send(&env, upload(&env.tim, CARD)).await;
+        let me = me_id(&env);
+        let avery = person_id(&env, TIM, "Avery Example");
+        let mine = text(send(&env, page(&format!("/people/{me}"), Some(&env.tim))).await).await;
+        assert!(mine.contains(r#"<nav class="subnav""#));
+        let hers = text(send(&env, page(&format!("/people/{avery}"), Some(&env.tim))).await).await;
+        assert!(!hers.contains(r#"<nav class="subnav""#));
+    }
+
+    #[tokio::test]
+    async fn photos_page_shows_a_linked_persons_photos_by_month() {
+        let env = setup_with_immich("photospage").await;
+        send(&env, upload(&env.tim, CARD)).await;
+        let avery = person_id(&env, TIM, "Avery Example");
+        // Not linked yet: asks to pick a face.
+        let body = text(send(&env, page(&format!("/people/{avery}/photos"), Some(&env.tim))).await).await;
+        assert!(body.contains("face first") && body.contains("Pick their face"));
+        assert!(!text(send(&env, page(&format!("/people/{avery}"), Some(&env.tim))).await).await.contains("See their photos"));
+        send(&env, form(&format!("/people/{avery}/immich"), &env.tim, "immich_person_id=aaaa-1111")).await;
+        let body = text(send(&env, page(&format!("/people/{avery}/photos"), Some(&env.tim))).await).await;
+        assert!(body.contains("Photos of Avery Example") && body.contains("1 photo."));
+        assert!(body.contains("January 2025") && body.contains("/immich/assets/feed-0001/thumbnail?size=preview"));
+        assert!(!body.contains("Show more"));
+        assert!(text(send(&env, page(&format!("/people/{avery}"), Some(&env.tim))).await).await.contains(&format!("/people/{avery}/photos")));
+        assert_eq!(send(&env, page("/people/nope/photos", Some(&env.tim))).await.status(), StatusCode::NOT_FOUND);
+        assert_eq!(location(&send(&env, page(&format!("/people/{avery}/photos"), None)).await), "/login");
+    }
+
+    #[tokio::test]
+    async fn photos_page_without_immich_says_so() {
+        let env = setup("photosnone");
+        send(&env, upload(&env.tim, CARD)).await;
+        let avery = person_id(&env, TIM, "Avery Example");
+        let body = text(send(&env, page(&format!("/people/{avery}/photos"), Some(&env.tim))).await).await;
+        assert!(body.contains("Not connected to Immich"));
     }
 
     #[tokio::test]
@@ -1016,6 +1566,8 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         assert!(body.contains("Show everyone"));
         let body = text(send(&env, page("/people?q=%3Cb%3E", Some(&env.tim))).await).await;
         assert!(body.contains("No one matches") && body.contains("&lt;b&gt;"));
+        // The empty search offers to add that name as a new person (escaped).
+        assert!(body.contains(r#"action="/people/new""#) && body.contains(r#"name="name" value="&lt;b&gt;""#));
     }
 
     // ------------------------------------------------------------ journal
@@ -1029,8 +1581,8 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         let env = setup_with_immich("journal").await;
         let me = me_id(&env);
         let body = text(send(&env, page("/journal?m=2026-07&d=2026-07-04", Some(&env.tim))).await).await;
-        assert!(body.contains("July 2026") && body.contains("July 4, 2026") && body.contains("Nothing written for this day yet"));
-        assert!(body.contains(r#"href="/journal/new?d=2026-07-04""#));
+        assert!(body.contains("July 2026") && body.contains("July 4, 2026") && body.contains("Your family journal is empty"));
+        assert!(body.contains("Write the first story") && body.contains(r#"href="/journal/new?d=2026-07-04""#));
 
         // The form offers photos taken that day (local time), not the next day's.
         let body = text(send(&env, page("/journal/new?d=2026-07-04", Some(&env.tim))).await).await;

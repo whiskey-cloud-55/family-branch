@@ -65,6 +65,53 @@ pub struct ImportSummary {
     pub skipped_cards: usize,
     /// Property name -> how many were not imported (e.g. "PHOTO" -> 3).
     pub ignored: BTreeMap<String, usize>,
+    /// Ids of the people this import created, in card order.
+    pub added: Vec<String>,
+}
+
+/// A card's display name and the key that matches it to an earlier import: its vCard UID, else
+/// its name. None if it has no usable name.
+fn card_key(card: &vcard::Card) -> Option<(String, String)> {
+    let display = card.display_name()?;
+    let key = match &card.uid {
+        Some(uid) => format!("uid:{uid}"),
+        None => format!("fn:{}", display.to_lowercase()),
+    };
+    Some((display, key))
+}
+
+/// What importing one card would do, for the review step.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ImportRow {
+    /// Position in the uploaded cards.
+    pub index: usize,
+    /// None if the card has no usable name (it can't be imported).
+    pub name: Option<String>,
+    /// The name of the person it would update, if it matches someone already in the tree.
+    pub existing: Option<String>,
+    /// Which of phone, email, birthday and address the card has.
+    pub has: Vec<&'static str>,
+}
+
+/// Describe each card against `owner`'s tree without changing anything.
+pub fn plan_import(st: &Store, owner: &str, cards: &[vcard::Card]) -> Result<Vec<ImportRow>> {
+    let fam = st.load(owner)?;
+    Ok(cards
+        .iter()
+        .enumerate()
+        .map(|(index, card)| {
+            let keyed = card_key(card);
+            let existing = keyed
+                .as_ref()
+                .and_then(|(_, key)| fam.people.values().find(|d| d.source.as_deref() == Some(key.as_str())))
+                .map(|d| d.name.clone());
+            let has = ["phone", "email", "birthday", "address"]
+                .into_iter()
+                .filter(|k| card.fields.iter().any(|f| f.kind == *k))
+                .collect();
+            ImportRow { index, name: keyed.map(|(n, _)| n), existing, has }
+        })
+        .collect())
 }
 
 /// Import cards into `owner`'s tree. A card matching an existing person (same vCard
@@ -80,13 +127,9 @@ pub fn import_cards(st: &Store, owner: &str, cards: &[vcard::Card]) -> Result<Im
         for s in &card.skipped {
             *sum.ignored.entry(s.clone()).or_default() += 1;
         }
-        let Some(display) = card.display_name() else {
+        let Some((display, key)) = card_key(card) else {
             sum.skipped_cards += 1;
             continue;
-        };
-        let key = match &card.uid {
-            Some(uid) => format!("uid:{uid}"),
-            None => format!("fn:{}", display.to_lowercase()),
         };
         let existing = fam.people.iter().find(|(_, d)| d.source.as_deref() == Some(key.as_str())).map(|(id, _)| id.clone());
         let id = match existing {
@@ -98,6 +141,7 @@ pub fn import_cards(st: &Store, owner: &str, cards: &[vcard::Card]) -> Result<Im
                 sum.created += 1;
                 let id = store::new_person_id(|c| fam.people.contains_key(c));
                 fam.people.insert(id.clone(), PersonDoc { source: Some(key), ..Default::default() });
+                sum.added.push(id.clone());
                 id
             }
         };
@@ -742,6 +786,29 @@ BDAY:2019-04-01\r\nTEL;type=CELL:+1 555 010 0001\r\nEMAIL;type=HOME:avery@exampl
                   "related", "birthday", "phone", "email", "address", "org", "title", "url", "note"] {
             assert!(kind(k).is_some(), "{k} missing from KINDS");
         }
+    }
+
+    #[test]
+    fn plan_import_describes_cards_without_changing_anything() {
+        let st = setup("plan");
+        let first = import_cards(&st, TIM, &vcard::parse(CARD)).unwrap();
+        assert_eq!(first.added.len(), 1);
+        let robin = "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Robin Sample\r\nEMAIL:r@example.com\r\nEND:VCARD\r\n";
+        let nameless = "BEGIN:VCARD\r\nVERSION:3.0\r\nTEL:+1 555 010 0002\r\nEND:VCARD\r\n";
+        let cards = vcard::parse(&format!("{CARD}{robin}{nameless}"));
+        let rows = plan_import(&st, TIM, &cards).unwrap();
+        assert_eq!(rows.len(), 3);
+        // Avery is already there (updates her); the card lists what it holds.
+        assert_eq!((rows[0].name.as_deref(), rows[0].existing.as_deref()), (Some("Avery Example"), Some("Avery Example")));
+        assert_eq!(rows[0].has, ["phone", "email", "birthday"]);
+        // Robin is new, a card with no name can't be imported.
+        assert_eq!((rows[1].name.as_deref(), rows[1].existing.as_deref(), rows[1].has.as_slice()), (Some("Robin Sample"), None, ["email"].as_slice()));
+        assert_eq!(rows[2].name, None);
+        assert_eq!(rows.iter().map(|r| r.index).collect::<Vec<_>>(), [0, 1, 2]);
+        // Nothing changed, and the created id is the real person.
+        let people = list_people(&st, TIM).unwrap();
+        assert_eq!(people.len(), 1);
+        assert_eq!(people[0].id, first.added[0]);
     }
 
     #[test]

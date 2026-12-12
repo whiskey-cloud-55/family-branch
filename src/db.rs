@@ -19,6 +19,16 @@ CREATE TABLE IF NOT EXISTS session (
   immich_user_id TEXT NOT NULL REFERENCES account(immich_user_id) ON DELETE CASCADE,
   expires_at INTEGER NOT NULL
 );
+-- Secret birthday-calendar links: one per person in an account's tree, so each
+-- calendar names relationships from that person's side. Calendar apps fetch the
+-- feed without a session, so the link itself is the key: only its SHA-256 is stored.
+CREATE TABLE IF NOT EXISTS calendar_feed (
+  token_hash TEXT PRIMARY KEY,
+  immich_user_id TEXT NOT NULL REFERENCES account(immich_user_id) ON DELETE CASCADE,
+  person_id TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (immich_user_id, person_id)
+);
 ";
 
 pub fn open(path: &str) -> rusqlite::Result<Connection> {
@@ -242,6 +252,65 @@ pub fn delete_session(c: &Connection, token: &str) -> rusqlite::Result<()> {
     Ok(())
 }
 
+/// A birthday-calendar link: whose tree, and whose point of view.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Feed {
+    pub account: Account,
+    pub person_id: String,
+}
+
+/// A new secret calendar link for `person_id` in this account's tree (256 random
+/// bits, hex), replacing any earlier link for that person, which stops working.
+pub fn create_feed(c: &Connection, user_id: &str, person_id: &str) -> rusqlite::Result<String> {
+    let mut buf = [0u8; 32];
+    getrandom::getrandom(&mut buf).expect("OS random number generator");
+    let token = hex(&buf);
+    c.execute(
+        "INSERT INTO calendar_feed (token_hash, immich_user_id, person_id) VALUES (?1, ?2, ?3)
+         ON CONFLICT(immich_user_id, person_id) DO UPDATE SET token_hash = excluded.token_hash, created_at = datetime('now')",
+        params![hash_token(&token), user_id, person_id],
+    )?;
+    Ok(token)
+}
+
+/// Whose calendar this link is.
+pub fn feed(c: &Connection, token: &str) -> rusqlite::Result<Option<Feed>> {
+    if token.len() != 64 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Ok(None);
+    }
+    c.query_row(
+        "SELECT a.immich_user_id, a.name, a.email, f.person_id
+           FROM calendar_feed f JOIN account a ON a.immich_user_id = f.immich_user_id
+          WHERE f.token_hash = ?1",
+        params![hash_token(&token.to_ascii_lowercase())],
+        |r| {
+            Ok(Feed {
+                account: Account { immich_user_id: r.get(0)?, name: r.get(1)?, email: r.get(2)? },
+                person_id: r.get(3)?,
+            })
+        },
+    )
+    .optional()
+}
+
+/// This account's links: (person id, made at "YYYY-MM-DD HH:MM:SS" UTC).
+pub fn feeds(c: &Connection, user_id: &str) -> rusqlite::Result<Vec<(String, String)>> {
+    let mut st = c.prepare("SELECT person_id, created_at FROM calendar_feed WHERE immich_user_id = ?1 ORDER BY created_at")?;
+    let rows = st.query_map(params![user_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    rows.collect()
+}
+
+/// Turn off one person's link. Whether there was one.
+pub fn delete_feed(c: &Connection, user_id: &str, person_id: &str) -> rusqlite::Result<bool> {
+    Ok(c.execute("DELETE FROM calendar_feed WHERE immich_user_id = ?1 AND person_id = ?2", params![user_id, person_id])? > 0)
+}
+
+/// Turn off every link of this account.
+pub fn delete_feeds_for(c: &Connection, user_id: &str) -> rusqlite::Result<()> {
+    c.execute("DELETE FROM calendar_feed WHERE immich_user_id = ?1", params![user_id])?;
+    Ok(())
+}
+
 pub fn delete_sessions_for(c: &Connection, user_id: &str) -> rusqlite::Result<()> {
     c.execute("DELETE FROM session WHERE immich_user_id = ?1", params![user_id])?;
     Ok(())
@@ -250,6 +319,35 @@ pub fn delete_sessions_for(c: &Connection, user_id: &str) -> rusqlite::Result<()
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn calendar_links_are_hashed_per_person_and_replaceable() {
+        let c = open(":memory:").unwrap();
+        upsert_account(&c, "u1", "Tim", "t@example.com").unwrap();
+        upsert_account(&c, "u2", "Other", "o@example.com").unwrap();
+        assert!(feeds(&c, "u1").unwrap().is_empty());
+        let me = create_feed(&c, "u1", "p-me").unwrap();
+        let mom = create_feed(&c, "u1", "p-mom").unwrap();
+        create_feed(&c, "u2", "p-me").unwrap();
+        assert_eq!(me.len(), 64);
+        let f = feed(&c, &mom).unwrap().unwrap();
+        assert_eq!((f.account.immich_user_id.as_str(), f.person_id.as_str()), ("u1", "p-mom"));
+        assert_eq!(feed(&c, &me.to_uppercase()).unwrap().unwrap().person_id, "p-me");
+        let stored: Vec<String> = c.prepare("SELECT token_hash FROM calendar_feed").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        assert!(!stored.contains(&me), "only hashes are stored");
+        assert_eq!(feeds(&c, "u1").unwrap().len(), 2);
+        let me2 = create_feed(&c, "u1", "p-me").unwrap();
+        assert!(feed(&c, &me).unwrap().is_none(), "the old link stops working");
+        assert!(feed(&c, &me2).unwrap().is_some());
+        assert_eq!(feeds(&c, "u1").unwrap().len(), 2);
+        assert!(feed(&c, "short").unwrap().is_none());
+        assert!(delete_feed(&c, "u1", "p-mom").unwrap());
+        assert!(!delete_feed(&c, "u2", "p-mom").unwrap());
+        assert!(feed(&c, &mom).unwrap().is_none());
+        delete_feeds_for(&c, "u1").unwrap();
+        assert!(feed(&c, &me2).unwrap().is_none());
+        assert_eq!(feeds(&c, "u2").unwrap().len(), 1);
+    }
 
     #[test]
     fn schema_creates_and_is_idempotent() {

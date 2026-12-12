@@ -36,7 +36,6 @@ table{border-collapse:collapse;width:100%}td,th{padding:10px 8px;border-bottom:1
 .t0{background:#CFE6DA;color:#1F5C42}.t1{background:#FBE3D2;color:#8A3E0C}.t2{background:#DCE9F7;color:#1F4F85}
 .face{width:80px;height:80px;border-radius:50%;object-fit:cover;display:inline-flex;align-items:center;justify-content:center;font-size:26px;font-weight:600;vertical-align:middle;flex:none}.small-face{width:40px;height:40px;font-size:14px}.person-title .face{width:64px;height:64px;font-size:22px;margin-right:12px}
 .faces{display:flex;flex-wrap:wrap;gap:12px}.facepick{margin:0}.facepick button{width:120px;min-height:0;padding:10px;display:flex;flex-direction:column;align-items:center;gap:4px;background:#fff;border:1px solid #DDE4DD;border-radius:12px;color:#1F2A24;font-size:14px;font-weight:600}.facepick button:hover{border-color:#2F6FB0}.facepick img{width:72px;height:72px;border-radius:50%;object-fit:cover;background:#EDF1ED}.rel{font-size:12px;color:#4A5750;font-weight:500}
-.rel-add select{width:auto;margin:0 6px}.rel-add button{margin-left:6px}
 details.add{margin:12px 0}details.add summary{cursor:pointer;color:#1F5C42;font-weight:600}details.add form{margin-top:12px;max-width:520px}
 header.top{display:flex;align-items:center;gap:32px;flex-wrap:wrap;padding:16px 40px;min-height:72px;background:#FAF9F5;border-bottom:1px solid #DDE4DD}
 .brand{display:flex;align-items:center;gap:12px;text-decoration:none;color:#1F2A24;font-size:20px;font-weight:600}.brand:hover{color:#1F2A24}
@@ -82,10 +81,9 @@ details.account summary:focus-visible{outline:2px solid #2F6FB0;outline-offset:2
 .pick .vid{position:absolute;bottom:8px;right:8px;font-size:11px;background:#1F2A24cc;color:#fff;padding:1px 6px;border-radius:6px}
 .filter{display:flex;align-items:center;gap:8px}.filter select{width:auto;margin:0}
 .jlist{list-style:none;margin:0;padding:0}.jlist li{padding:8px 0;border-bottom:1px solid #EDF1ED}
-.hero{display:flex;flex-wrap:wrap;align-items:center;gap:64px;padding:24px 0 32px}.hero .copy{flex:1 1 480px;min-width:0;display:flex;flex-direction:column;gap:24px;align-items:flex-start}
-.hero h1{font-size:56px;line-height:1.08;letter-spacing:-.02em}.hero .lead{margin:0;font-size:19px;line-height:1.6;color:#4A5750;max-width:520px}.hero .ctas{display:flex;flex-wrap:wrap;gap:12px}
+.me{display:flex;flex-wrap:wrap;align-items:center;gap:32px;background:#fff;border:1px solid #DDE4DD;border-radius:20px;padding:32px 36px}.me-face{flex:none}.me .me-photo{width:112px;height:112px;font-size:38px;margin:0}
+.me .who{flex:1 1 320px;min-width:0;display:flex;flex-direction:column;gap:10px;align-items:flex-start}.me h1{font-size:44px;line-height:1.1;letter-spacing:-.02em}.me .lead{margin:0;font-size:18px;line-height:1.6;color:#4A5750;max-width:560px}.me .ctas{display:flex;flex-wrap:wrap;gap:12px;margin-top:6px}
 .eyebrow{padding:6px 14px;border-radius:16px;background:#DCE9F7;color:#1F4F85;font-size:14px;font-weight:600}
-.preview{flex:0 0 440px;max-width:100%;background:#fff;border:1px solid #DDE4DD;border-radius:20px;overflow:hidden}.preview svg{display:block;width:100%;height:auto}
 .ways{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}.way{background:#fff;border:1px solid #DDE4DD;border-radius:16px;padding:28px;display:flex;flex-direction:column;gap:12px;align-items:flex-start}
 .way h3{margin:0;font-size:22px}.way p{margin:0;font-size:16px;line-height:1.6;color:#4A5750}.way a.go{font-weight:600;text-decoration:none;margin-top:auto}
 .way .ico{display:flex;align-items:center;justify-content:center;width:48px;height:48px;border-radius:24px}
@@ -97,6 +95,17 @@ details.account summary:focus-visible{outline:2px solid #2F6FB0;outline-offset:2
 .empty .ico{display:flex;align-items:center;justify-content:center;width:56px;height:56px;border-radius:28px;margin-bottom:4px}.empty h3{margin:0;font-size:20px}.empty p{margin:0;color:#4A5750;max-width:460px}
 .empty .ctas{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin-top:8px}.empty form{margin:0}
 .empty.slim{flex-direction:row;text-align:left;align-items:flex-start;padding:16px 18px;gap:14px;margin:8px 0}.empty.slim .ico{width:40px;height:40px;margin:0;flex:none}.empty.slim h3{font-size:16px}.empty.slim p{font-size:14px}.empty.slim .ctas{justify-content:flex-start;margin-top:4px}
+.kinds{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.kind{display:flex;flex-direction:column;gap:2px;padding:14px 16px;border:1.5px solid #DDE4DD;border-radius:14px;background:#fff;color:#1F2A24;text-decoration:none}.kind b{font-size:16px;font-weight:600}.kind span{font-size:13px;color:#4A5750}.kind:hover{color:#1F2A24;border-color:#2F6FB0}.kind.on{border-color:#2F6FB0;background:#DCE9F7}.kind.on b{color:#1F4F85}
+.step-n{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;margin-right:10px;border-radius:14px;background:#1F5C42;color:#fff;font-size:14px;font-weight:600;vertical-align:2px}
+form.search-in input{margin:0 0 8px;border-radius:20px}form.hrow{margin:0}form.hrow b{font-weight:600}
+.rrow{display:flex;align-items:center;gap:14px;margin:0;padding:12px 4px;border-top:1px solid #EDF1ED;font-size:inherit;font-weight:inherit;color:inherit;cursor:pointer}.rrow:first-child{border-top:0}.rrow[hidden]{display:none}.rrow:hover{background:#F3F7F4}
+.rrow input{width:22px;height:22px;margin:0;padding:0;flex:none}.rrow .small-face{margin:0}.rrow .grow{flex:1 1 0;min-width:0}.rrow b{font-weight:600}
+.review-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}.review-tools[hidden]{display:none}.review-tools input{flex:1 1 200px;width:auto;margin:0;border-radius:20px}
+.review-bar{position:sticky;bottom:0;display:flex;flex-wrap:wrap;gap:12px;padding:16px 0 4px;margin-top:8px;background:#fff;border-top:1px solid #EDF1ED}
+.tiles{display:flex;gap:16px;margin:16px 0}.tile{flex:1 1 0;display:flex;flex-direction:column;padding:18px 22px;background:#fff;border:1px solid #DDE4DD;border-radius:16px}.tile b{font-size:36px;line-height:1.1;font-weight:600}.tile span{color:#4A5750}
+.subnav{display:flex;gap:4px;margin:0 0 16px;padding-bottom:12px;border-bottom:1px solid #DDE4DD}.subnav a{padding:8px 18px;border:1.5px solid #C9D3CB;border-radius:20px;background:#fff;text-decoration:none;font-weight:600;color:#1F5C42}.subnav a:hover{background:#EDF1ED;color:#1F2A24}.subnav a.on{font-weight:600;color:#1F5C42;background:#E1EEE6}
+.photos .ph{position:relative;display:block}.photos .ph .play{position:absolute;right:8px;bottom:8px;width:28px;height:28px;border-radius:14px;background:rgba(31,42,36,.7);color:#fff;font-size:12px;line-height:28px;text-align:center}
+h2.month{margin:28px 0 12px;font-size:18px}.more{text-align:center;margin:24px 0}
 .panel .who{display:flex;align-items:center;gap:14px}.panel .who .face{width:64px;height:64px;font-size:22px}.panel h2{margin:0}.panel .grp{display:flex;flex-direction:column;gap:6px}.panel .grp>span{font-size:13px;font-weight:600;color:#4A5750}.panel .first{padding-top:12px;border-top:1px solid #EDF1ED}
 @media (max-width:720px){
 body{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
@@ -106,8 +115,8 @@ input,select,textarea{padding:12px 14px}
 header.top{gap:12px;padding:10px 16px;min-height:0}
 .brand{font-size:18px}.spacer{flex:1 1 0}
 form.search{order:5;flex:1 0 100%}form.search input{width:100%;height:44px}
-nav.main{position:fixed;left:0;right:0;bottom:0;z-index:20;display:grid;grid-template-columns:repeat(4,1fr);gap:0;padding:6px 8px calc(6px + env(safe-area-inset-bottom));background:#FAF9F5;border-top:1px solid #DDE4DD}
-nav.main a{text-align:center;padding:12px 0;border-radius:14px;font-size:15px}
+nav.main{position:fixed;left:0;right:0;bottom:0;z-index:20;display:grid;grid-template-columns:repeat(3,1fr);gap:0;padding:6px 8px calc(6px + env(safe-area-inset-bottom));background:#FAF9F5;border-top:1px solid #DDE4DD}
+nav.main a[href="/people"]{display:none}nav.main a{text-align:center;padding:12px 0;border-radius:14px;font-size:15px}
 .menu{min-width:0;width:min(280px,calc(100vw - 32px))}.menu a,.menu button{padding:12px 16px}
 form.inline button{min-height:44px;white-space:nowrap}.btn.small{min-height:44px}
 .tree-head{flex-direction:column;align-items:stretch;gap:12px}.toggle{width:100%}.toggle a{flex:1;justify-content:center;padding:0 6px;font-size:14px;white-space:nowrap}.legend{gap:12px}
@@ -117,18 +126,19 @@ form.inline button{min-height:44px;white-space:nowrap}.btn.small{min-height:44px
 .cal td{padding:2px}.day{padding:3px 4px;font-size:13px;border-radius:8px}.day .cnt{font-size:10px;padding:0 5px}
 .dayview{flex:1 1 100%;padding:20px 16px;border-radius:16px}.dayview .dh h2{font-size:24px}.entry h3{font-size:20px}
 .story p{font-size:16px}
-.photos{grid-template-columns:repeat(auto-fill,minmax(110px,1fr))}.pick{grid-template-columns:repeat(auto-fill,minmax(96px,1fr))}
+.photos{grid-template-columns:repeat(auto-fill,minmax(100px,1fr))}.pick{grid-template-columns:repeat(auto-fill,minmax(96px,1fr))}
 .faces{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.facepick button{width:100%;padding:10px 4px}
 #details table,#details tbody,section[id^="p-"] table,section[id^="p-"] tbody{display:block}
 #details tr,section[id^="p-"] tr{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;padding:10px 0;border-bottom:1px solid #EDF1ED}
 #details td,section[id^="p-"] td{padding:0;border:0}
 #details td:first-child,section[id^="p-"] td:first-child{flex:1 1 0;font-weight:600;color:#4A5750;font-size:14px}
 #details td:nth-child(2),section[id^="p-"] td:nth-child(2){order:3;flex:1 1 100%}
-.hero{gap:24px;padding:8px 0 16px}.hero h1{font-size:34px}.hero .lead{font-size:17px}.hero .ctas{width:100%}.hero .ctas .btn{flex:1 1 100%}.preview{display:none}
+.me{padding:20px 16px;gap:16px;border-radius:16px}.me .me-photo{width:72px;height:72px;font-size:26px}.me h1{font-size:30px}.me .lead{font-size:16px}.me .ctas{width:100%}.me .ctas .btn{flex:1 1 100%}
 .ways{grid-template-columns:1fr;gap:16px}.way{padding:20px}.home-cols{margin-top:24px;gap:16px}.home-cols .box{flex-basis:100%}
+.kinds{grid-template-columns:repeat(2,minmax(0,1fr))}.tile{padding:14px 16px}.tile b{font-size:30px}.review-bar{bottom:72px;padding-bottom:12px}.review-bar>button{flex:1 1 auto}.kind{padding:12px 14px}
 .empty{padding:24px 16px}.empty .ctas{flex-direction:column;align-self:stretch}.empty .ctas .btn,.empty .ctas button{width:100%}.empty.slim{padding:14px}.empty.slim .ctas{flex-direction:row;align-self:flex-start}.empty.slim .ctas .btn,.empty.slim .ctas button{width:auto}
 .person-title{flex-wrap:wrap}.person-title .face{width:52px;height:52px;font-size:18px}
-details.add form{max-width:none}.rel-add select{width:100%;margin:6px 0}.rel-add button{margin-left:0}
+details.add form{max-width:none}
 }
 </style></head><body>"#;
 
@@ -171,6 +181,7 @@ fn top(menu: Option<&AccountMenu>, active: &str) -> String {
 <p class="muted">{status}</p>
 <hr>
 <form method="post" action="/logout"><button type="submit">Sign out</button></form>
+<a href="/calendar">Birthday calendars…</a>
 <a href="/disconnect">Disconnect from Immich…</a>
 </div></details></header>{script}"#,
         home = on("home"),
@@ -184,6 +195,16 @@ fn top(menu: Option<&AccountMenu>, active: &str) -> String {
 }
 
 const FOOT: &str = "</main></body></html>";
+
+/// A page in the usual frame (top bar, then `body` inside `<main>`), for pages
+/// built outside this file (e.g. `calendar_web`). `body` must already be escaped.
+pub fn shell(menu: &AccountMenu, active: &str, narrow: bool, body: &str) -> String {
+    format!(
+        r#"{HEAD}{top}<main{class}>{body}{FOOT}"#,
+        top = top(Some(menu), active),
+        class = if narrow { r#" class="narrow""# } else { "" },
+    )
+}
 
 fn error_block(error: Option<&str>) -> String {
     error
@@ -215,7 +236,7 @@ pub fn disconnect(menu: &AccountMenu, error: Option<&str>) -> String {
     format!(
         r#"{head}{top}<main class="narrow"><div class="box" style="max-width:560px">
 <h1>Disconnect from Immich</h1>{err}
-<p>This revokes Family Branch's read-only key in Immich, deletes it here, and signs you out on every device. Your people and tree stay; sign in again to reconnect.</p>
+<p>This revokes Family Branch's read-only key in Immich, deletes it here, signs you out on every device, and turns off your birthday calendar links. Your people and tree stay; sign in again to reconnect.</p>
 <form method="post" action="/disconnect">
 <label>Immich password<input name="password" type="password" autocomplete="current-password" required autofocus></label>
 <button type="submit">Disconnect</button> <a class="btn outline" href="/">Cancel</a>
@@ -410,8 +431,45 @@ pub fn upcoming_birthdays<'a>(people: &'a [PersonView], today: (i64, u32, u32), 
     out
 }
 
-/// What the home page shows beyond its static copy.
+/// How many relatives and stories Home lists.
+const HOME_FAMILY: usize = 8;
+const HOME_STORIES: usize = 3;
+
+/// `me`'s parents, partner(s), children and siblings, in that order, each with the word for how
+/// they relate to `me`. Names sort within a group.
+pub fn immediate_family<'a>(me: &str, people: &'a [PersonView], rels: &[RelationshipRow]) -> Vec<(&'static str, &'a PersonView)> {
+    let mut groups: [Vec<&PersonView>; 4] = Default::default();
+    for r in rels {
+        let Some((other, how)) = r.from_side(me) else { continue };
+        let Some(p) = people.iter().find(|p| p.id == other) else { continue };
+        let slot = match how {
+            people::Relation::ChildOf => 0,
+            people::Relation::PartnerOf => 1,
+            people::Relation::ParentOf => 2,
+            people::Relation::SiblingOf => 3,
+        };
+        groups[slot].push(p);
+    }
+    let mut out = Vec::new();
+    for (label, mut g) in ["Parent", "Partner", "Child", "Sibling"].into_iter().zip(groups) {
+        g.sort_by(|a, b| a.display_name.cmp(&b.display_name).then_with(|| a.id.cmp(&b.id)));
+        g.dedup_by(|a, b| a.id == b.id);
+        out.extend(g.into_iter().map(|p| (label, p)));
+    }
+    out
+}
+
+/// What the home page shows.
 pub struct HomeView<'a> {
+    /// The person the account owner has claimed as themselves: Home is about them.
+    pub me: &'a PersonView,
+    pub family: Vec<(&'static str, &'a PersonView)>,
+    /// Stories about `me`, newest first.
+    pub recent: Vec<EntryView>,
+    /// Today as `YYYY-MM-DD`.
+    pub today: String,
+    /// Whether anyone else is in the tree yet.
+    pub others: bool,
     pub suggestions: Vec<FaceSuggestion<'a>>,
     /// Other visible Immich faces nobody is linked to yet.
     pub open_faces: usize,
@@ -420,20 +478,70 @@ pub struct HomeView<'a> {
     pub upcoming: Vec<Upcoming<'a>>,
 }
 
-const HERO_PREVIEW: &str = r##"<svg viewBox="0 0 440 300" role="img" aria-label="A small family tree preview: two grandparents, one parent and three children"><g stroke="#B9C8BE" stroke-width="2" fill="none"><path d="M120 86V110H320V86M220 110V160M220 186V206M120 224V206H320V224"/></g><g stroke-width="2"><circle cx="120" cy="60" r="26" fill="#CFE6DA" stroke="#CFE6DA"/><circle cx="320" cy="60" r="26" fill="#FBE3D2" stroke="#FBE3D2"/><circle cx="220" cy="160" r="26" fill="#DCE9F7" stroke="#2F6FB0"/><circle cx="120" cy="250" r="26" fill="#CFE6DA" stroke="#CFE6DA"/><circle cx="220" cy="250" r="26" fill="#FBE3D2" stroke="#FBE3D2"/><circle cx="320" cy="250" r="26" fill="#DCE9F7" stroke="#DCE9F7"/></g></svg>"##;
-
 const ICON_TREE: &str = r##"<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#1F5C42" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 7.5V13M12 13L5 16.5M12 13L19 16.5"/></svg>"##;
 const ICON_PERSON: &str = r##"<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#1F4F85" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-3.9 3.1-6.5 7-6.5s7 2.6 7 6.5"/></svg>"##;
-const ICON_CAL: &str = r##"<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#8A3E0C" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>"##;
 const ICON_BOOK: &str = r##"<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#8A3E0C" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4z"/><path d="M9 9h6M9 13h6"/></svg>"##;
 
-/// Home: what Family Branch is, three ways in, faces to review and birthdays coming up.
+/// Home: centred on `me`: who they are, their immediate family and recent stories, then faces to
+/// review and birthdays coming up. A brand-new tree also gets the intro and "Three ways in".
 pub fn home_page(menu: &AccountMenu, v: &HomeView) -> String {
     const SHOWN: usize = 5;
+    let me = v.me;
+    let mid = esc(&me.id);
+
+    // Family.
+    let mut family = String::new();
+    for (label, p) in v.family.iter().take(HOME_FAMILY) {
+        let sub = match lifespan(p) {
+            Some(l) => format!("{label} · {l}"),
+            None => (*label).to_string(),
+        };
+        family.push_str(&format!(
+            r#"<div class="hrow">{face}<div class="grow"><a href="/people/{id}">{name}</a><span class="muted" style="display:block">{sub}</span></div></div>"#,
+            face = face(p, "face"),
+            id = esc(&p.id),
+            name = esc(&p.display_name),
+            sub = esc(&sub),
+        ));
+    }
+    if v.family.len() > HOME_FAMILY {
+        family.push_str(&format!(r#"<p class="muted"><a href="/tree">{} more in the tree</a></p>"#, v.family.len() - HOME_FAMILY));
+    }
+    if family.is_empty() {
+        family = if v.others {
+            empty(true, Tone::Green, "No relatives added yet", "Say how people are related to you and they show up here.", &format!(r##"<a class="btn small" href="/people/{mid}/relatives/new">Add a relative</a>"##))
+        } else {
+            empty(true, Tone::Green, "No one else yet", "Add the people in your family first, then connect them to you.", r##"<a class="btn small" href="/people#add-people">Add people</a>"##)
+        };
+    }
+
+    // Recent stories.
+    let mut stories = String::new();
+    for e in v.recent.iter().take(HOME_STORIES) {
+        let mut ymd = e.doc.date.splitn(3, '-').filter_map(|x| x.parse::<u32>().ok());
+        let chip = match (ymd.next(), ymd.next(), ymd.next()) {
+            (Some(_), Some(m), Some(d)) => format!("{} {d:02}", tree::month_name(m)),
+            _ => String::new(),
+        };
+        stories.push_str(&format!(
+            r#"<div class="hrow"><span class="when">{chip}</span><div class="grow"><a href="{href}">{title}</a><span class="muted" style="display:block">{long}</span></div></div>"#,
+            href = esc(&format!("{}#e-{}", day_href(&e.doc.date, Some(&me.id)), e.id)),
+            title = esc(&entry_title(e)),
+            long = esc(&journal::long_date(&e.doc.date)),
+        ));
+    }
+    let new_story = format!("/journal/new?d={}&amp;p={mid}", esc(&v.today));
+    if stories.is_empty() {
+        stories = empty(true, Tone::Orange, "No stories about you yet", "Write down a memory and it shows up here.", &format!(r#"<a class="btn small orange" href="{new_story}">Write one</a>"#));
+    } else {
+        stories.push_str(&format!(r#"<p class="muted"><a href="/journal?p={mid}">All your stories</a></p>"#));
+    }
+
+    // Faces to review.
     let mut faces = String::new();
     for sug in v.suggestions.iter().take(SHOWN) {
         faces.push_str(&format!(
-            r#"<div class="hrow"><img class="face" src="/immich/people/{fid}/thumbnail" alt="" loading="lazy"><div class="grow"><b>{name}</b><span class="muted">Same name as someone in your people</span></div><a class="btn small outline" href="/people/{pid}#immich" aria-label="Review the match for {name}">Review</a></div>"#,
+            r##"<div class="hrow"><img class="face" src="/immich/people/{fid}/thumbnail" alt="" loading="lazy"><div class="grow"><b>{name}</b><span class="muted">Same name as someone in your people</span></div><a class="btn small outline" href="/people/{pid}#immich" aria-label="Review the match for {name}">Review</a></div>"##,
             fid = esc(&sug.face.id),
             pid = esc(&sug.person.id),
             name = esc(&sug.person.display_name),
@@ -459,6 +567,7 @@ pub fn home_page(menu: &AccountMenu, v: &HomeView) -> String {
         }
     }
 
+    // Birthdays.
     let mut coming = String::new();
     for u in v.upcoming.iter().take(8) {
         let mut sub = String::from("Birthday");
@@ -483,19 +592,40 @@ pub fn home_page(menu: &AccountMenu, v: &HomeView) -> String {
         coming.push_str(&empty(true, Tone::Orange, "No birthdays in the next 60 days", "Add a birthday on a person's page and it shows up here.", ""));
     }
 
-    format!(
-        r#"{head}{top}<main>
-<section class="hero"><div class="copy">
-<span class="eyebrow">Built on your Immich library</span>
-<h1>Your family, rooted in your photos.</h1>
-<p class="lead">Bring in your contacts, match them to the faces Immich already knows, and watch the family tree build itself. Every person gets a page with their photos, their stories and how they connect.</p>
-<div class="ctas"><a class="btn" href="/tree">Open the family tree</a><a class="btn outline" href="/people#add-people">Import contacts</a></div>
-</div><div class="preview">{preview}</div></section>
-<h2 style="font-size:32px;letter-spacing:-.01em;margin:16px 0 24px">Three ways in</h2>
+    // A brand-new tree: say what this is and where to go.
+    let new_tree = v.family.is_empty() && v.recent.is_empty();
+    let lead = if new_tree {
+        r#"<p class="lead">Bring in your contacts, match them to the faces Immich already knows, and watch the family tree build itself. Every person gets a page with their photos, their stories and how they connect.</p>"#
+    } else {
+        ""
+    };
+    let ways = if new_tree {
+        format!(
+            r#"<h2 style="font-size:32px;letter-spacing:-.01em;margin:40px 0 24px">Three ways in</h2>
 <div class="ways">
 <div class="way"><span class="ico" style="background:#E1EEE6">{ic_tree}</span><h3>The family tree</h3><p>See every generation at a glance. Add a parent, partner or child and the tree redraws itself.</p><a class="go" href="/tree" style="color:#1F5C42">Open the tree</a></div>
 <div class="way"><span class="ico" style="background:#DCE9F7">{ic_person}</span><h3>People and photos</h3><p>Contacts and faces meet on one page per person, with their photos pulled straight from Immich.</p><a class="go" href="/people" style="color:#1F4F85">Meet the family</a></div>
 <div class="way"><span class="ico" style="background:#FBE3D2">{ic_book}</span><h3>The family journal</h3><p>Write down the stories. Tag the people in them, and each entry shows up on their page.</p><a class="go" href="/journal" style="color:#8A3E0C">Read the journal</a></div>
+</div>"#,
+            ic_tree = ICON_TREE,
+            ic_person = ICON_PERSON,
+            ic_book = ICON_BOOK,
+        )
+    } else {
+        String::new()
+    };
+
+    format!(
+        r#"{head}{top}<main>
+<section class="me"><div class="me-face">{face}</div><div class="who">
+<span class="eyebrow">You</span>
+<h1>{name}</h1>{sub}{lead}
+<div class="ctas"><a class="btn" href="/people/{mid}">Open my profile</a><a class="btn outline" href="/tree">Family tree</a><a class="btn orange" href="{new_story}">New story</a></div>
+</div></section>
+{ways}
+<div class="home-cols">
+<section class="box"><div class="box-head"><h2>Your family</h2><span class="chip" style="margin:0">Closest relatives</span></div>{family}</section>
+<section class="box"><div class="box-head"><h2>Recent stories</h2><span class="chip" style="margin:0;background:#FBE3D2;color:#8A3E0C">About you</span></div>{stories}</section>
 </div>
 <div class="home-cols">
 <section class="box"><div class="box-head"><h2>Faces to review</h2><span class="chip blue" style="margin:0">From Immich</span></div>{faces}</section>
@@ -504,9 +634,417 @@ pub fn home_page(menu: &AccountMenu, v: &HomeView) -> String {
 {foot}"#,
         head = HEAD,
         top = top(Some(menu), "home"),
-        preview = HERO_PREVIEW,
-        ic_tree = ICON_TREE,
+        face = face(me, "face me-photo"),
+        name = esc(&me.display_name),
+        sub = lifespan(me).map(|l| format!(r#"<p class="subtitle" style="margin:0">{}</p>"#, esc(&l))).unwrap_or_default(),
+        foot = FOOT,
+    )
+}
+
+/// The ways someone can be related to the person you're adding a relative for:
+/// (form value, label, one line of help). The value is `people::Relation::parse`'s.
+const RELATIVE_KINDS: [(&str, &str, &str); 4] = [
+    ("parent", "Parent", "One of their parents"),
+    ("partner", "Partner", "A spouse or life partner"),
+    ("child", "Child", "One of their children"),
+    ("sibling", "Sibling", "Shares a parent with them"),
+];
+
+/// How many people the "already in your tree" list shows before asking you to search.
+pub const RELATIVE_CANDIDATES: usize = 12;
+
+pub struct RelativeView<'a> {
+    /// The person the relative is being added for.
+    pub anchor: &'a PersonView,
+    /// What the relative will be to `anchor`: "parent", "partner", "child" or "sibling".
+    pub kind: Option<&'a str>,
+    /// The search box.
+    pub q: &'a str,
+    /// People in the tree not yet linked to `anchor`, matching `q`, by name (at most
+    /// `RELATIVE_CANDIDATES` of them).
+    pub candidates: Vec<&'a PersonView>,
+    /// How many matched before cutting the list.
+    pub matched: usize,
+    /// Plain-text confirmation of what was just added.
+    pub added: Option<String>,
+    pub notice: Option<&'a str>,
+}
+
+/// "Add a relative" for one person: pick how they're related, then pick someone in the tree or
+/// type a new name. The relative is always the subject: "Who is Tim's parent?".
+pub fn add_relative_page(menu: &AccountMenu, v: &RelativeView) -> String {
+    let a = v.anchor;
+    let aid = esc(&a.id);
+    let aname = esc(&a.display_name);
+    let kind = v.kind.and_then(|k| RELATIVE_KINDS.iter().find(|(val, _, _)| *val == k));
+
+    let cards: String = RELATIVE_KINDS
+        .iter()
+        .map(|(val, label, help)| {
+            let on = kind.is_some_and(|(k, _, _)| k == val);
+            format!(
+                r#"<a class="kind{on}" href="/people/{aid}/relatives/new?as={val}"{cur}><b>{label}</b><span>{help}</span></a>"#,
+                on = if on { " on" } else { "" },
+                cur = if on { r#" aria-current="true""# } else { "" },
+            )
+        })
+        .collect();
+
+    let notice = v.notice.map(|n| format!(r#"<p class="err" role="alert">{}</p>"#, esc(n))).unwrap_or_default();
+    let added = v
+        .added
+        .as_ref()
+        .map(|t| {
+            format!(
+                r#"<p class="notice" role="status">{} Add another below, or <a href="/people/{aid}">go back to {aname}</a> or <a href="/tree?p={aid}">see the tree</a>.</p>"#,
+                esc(t)
+            )
+        })
+        .unwrap_or_default();
+
+    let step2 = match kind {
+        None => String::new(),
+        Some((val, label, _)) => {
+            let lower = label.to_lowercase();
+            let mut list = String::new();
+            for p in &v.candidates {
+                list.push_str(&format!(
+                    r#"<form class="hrow" method="post" action="/people/{aid}/relatives"><input type="hidden" name="as" value="{val}"><input type="hidden" name="other" value="{pid}">{face}<div class="grow"><b>{name}</b><span class="muted">{sub}</span></div><button class="btn small outline" type="submit" aria-label="Choose {name} as {aname}'s {lower}">Choose</button></form>"#,
+                    pid = esc(&p.id),
+                    face = face(p, "face"),
+                    name = esc(&p.display_name),
+                    sub = esc(&lifespan(p).unwrap_or_default()),
+                ));
+            }
+            if v.matched > v.candidates.len() {
+                list.push_str(&format!(r#"<p class="muted">{} more. Search to narrow the list.</p>"#, v.matched - v.candidates.len()));
+            }
+            if list.is_empty() {
+                list = if v.q.trim().is_empty() {
+                    empty(true, Tone::Blue, "No one else to choose from", "Everyone in your tree is already linked to them. Add someone new below.", "")
+                } else {
+                    empty(true, Tone::Blue, &format!("No one matches “{}”", esc(v.q.trim())), "Check the spelling, or add them as someone new below.", "")
+                };
+            }
+            format!(
+                r#"<section class="box"><h2><span class="step-n">2</span>Who is {aname}'s {lower}?</h2>
+<h3>Someone already in your tree</h3>
+<form class="search-in" method="get" action="/people/{aid}/relatives/new" role="search"><input type="hidden" name="as" value="{val}"><input type="search" name="q" value="{q}" placeholder="Search your people" aria-label="Search your people"></form>
+{list}
+<h3>Someone new</h3>
+<form method="post" action="/people/{aid}/relatives"><input type="hidden" name="as" value="{val}"><label>Name<input name="name" required maxlength="200" autocomplete="off" value="{q}"></label><button type="submit">Add as {aname}'s {lower}</button></form>
+</section>"#,
+                q = esc(v.q.trim()),
+            )
+        }
+    };
+
+    format!(
+        r#"{head}{top}<main class="narrow"><p style="margin:0"><a href="/people/{aid}">← {aname}</a></p>
+<h1 class="person-title" style="display:flex;align-items:center;margin-top:8px">{face} Add a relative</h1><p class="subtitle">for {aname}</p>
+{added}{notice}
+<section class="box"><h2><span class="step-n">1</span>How are they related to {aname}?</h2><div class="kinds">{cards}</div></section>
+{step2}
+{foot}"#,
+        head = HEAD,
+        top = top(Some(menu), ""),
+        face = face(a, "face"),
+        foot = FOOT,
+    )
+}
+
+/// Photos loaded for one person's Photos page.
+pub enum PhotosState {
+    /// Not connected to Immich (no key, or no Immich address).
+    NoImmich,
+    /// This person isn't linked to a face yet.
+    NotLinked,
+    /// Immich couldn't be reached or refused.
+    Failed,
+    /// Newest first.
+    Loaded(Vec<Asset>),
+}
+
+/// How many more photos "Show more" adds, and the most the page will ever load.
+pub const PHOTOS_STEP: usize = 60;
+pub const PHOTOS_MAX: usize = 960;
+
+pub struct PhotosView<'a> {
+    pub person: &'a PersonView,
+    pub state: PhotosState,
+    /// How many photos were asked for (a multiple of PHOTOS_STEP).
+    pub asked: usize,
+}
+
+/// Every photo Immich has of one person, newest first, a month at a time.
+pub fn photos_page(menu: &AccountMenu, v: &PhotosView) -> String {
+    let p = v.person;
+    let name = esc(&p.display_name);
+    let me = p.is_self;
+    let back = format!(r#"<p style="margin:0"><a href="/people/{id}">← {who}</a></p>"#, id = esc(&p.id), who = if me { "My profile".to_string() } else { name.clone() });
+    let write = format!(r#"<a class="btn outline small" href="/journal/new?p={}">Write a story</a>"#, esc(&p.id));
+    let (sub, body) = match &v.state {
+        PhotosState::NoImmich => (
+            String::new(),
+            empty(false, Tone::Orange, "Not connected to Immich", "Sign in again to connect Family Branch to your photo library.", r#"<a class="btn small outline" href="/login">Sign in</a>"#),
+        ),
+        PhotosState::NotLinked => (
+            String::new(),
+            empty(
+                false,
+                Tone::Blue,
+                &format!("Link {name}\u{2019}s face first"),
+                "Photos come from the face Immich has recognised. Pick which face is theirs and their photos appear here.",
+                &format!(r##"<a class="btn small" href="/people/{}#immich">Pick their face</a>"##, esc(&p.id)),
+            ),
+        ),
+        PhotosState::Failed => (
+            String::new(),
+            empty(true, Tone::Orange, "Couldn\u{2019}t load photos", "Immich didn\u{2019}t answer. Try again in a moment.", &format!(r#"<a class="btn small outline" href="/people/{}/photos">Try again</a>"#, esc(&p.id))),
+        ),
+        PhotosState::Loaded(list) if list.is_empty() => (
+            String::new(),
+            empty(false, Tone::Green, "No photos yet", &format!("Immich hasn\u{2019}t found {name} in any photos. New ones show up here on their own."), ""),
+        ),
+        PhotosState::Loaded(list) => {
+            let more = list.len() >= v.asked && v.asked < PHOTOS_MAX;
+            let sub = if more {
+                format!("The newest {} photos.", list.len())
+            } else if list.len() == 1 {
+                "1 photo.".to_string()
+            } else {
+                format!("{} photos.", list.len())
+            };
+            let mut out = String::new();
+            let mut open: Option<String> = None;
+            for a in list {
+                let label = journal::Month::of(&format!("{}-01", a.local_date_time.get(..7).unwrap_or(""))).map(|m| m.name()).unwrap_or_else(|| "Undated".to_string());
+                if open.as_deref() != Some(label.as_str()) {
+                    if open.is_some() {
+                        out.push_str("</div>");
+                    }
+                    out.push_str(&format!(r#"<h2 class="month">{}</h2><div class="photos">"#, esc(&label)));
+                    open = Some(label);
+                }
+                let play = if a.kind == "VIDEO" { r#"<span class="play" aria-label="Video">▶</span>"# } else { "" };
+                out.push_str(&format!(
+                    r#"<a class="ph" href="/immich/assets/{id}/thumbnail?size=preview" target="_blank" rel="noopener">{img}{play}</a>"#,
+                    id = esc(&a.id),
+                    img = asset_img(&a.id),
+                ));
+            }
+            if open.is_some() {
+                out.push_str("</div>");
+            }
+            if more {
+                out.push_str(&format!(
+                    r#"<p class="more"><a class="btn outline" href="/people/{}/photos?n={}">Show more</a></p>"#,
+                    esc(&p.id),
+                    v.asked + PHOTOS_STEP
+                ));
+            }
+            (sub, out)
+        }
+    };
+    format!(
+        r#"{head}{top}<main class="narrow">{back}
+<h1 class="person-title" style="display:flex;align-items:center;margin-top:8px">{face} Photos of {name}</h1>
+<p class="subtitle">{sub}</p><p>{write}</p>
+{body}
+{foot}"#,
+        head = HEAD,
+        top = top(Some(menu), "people"),
+        face = face(p, "face"),
+        sub = esc(&sub),
+        foot = FOOT,
+    )
+}
+
+/// Step 1 of importing contacts: how to export a vCard, and where to upload it.
+pub fn import_page(menu: &AccountMenu, notice: Option<&str>) -> String {
+    let notice = notice.map(|n| format!(r#"<p class="err" role="alert">{}</p>"#, esc(n))).unwrap_or_default();
+    format!(
+        r#"{head}{top}<main class="narrow"><p style="margin:0"><a href="/people">← People</a></p>
+<h1 style="margin-top:8px">Import contacts</h1><p class="subtitle">Bring people in from your address book. You choose who comes in before anything is added.</p>
+{notice}
+<section class="box"><h2><span class="step-n">1</span>Export a vCard file</h2>
+<p class="muted">A vCard (.vcf) is how address books share contacts. Export only the people who belong in your family: it keeps your tree tidy.</p>
+<details class="add" open><summary>Contacts on a Mac</summary><p>Select the people (⌘-click for several), then choose File → Export → Export vCard…</p></details>
+<details class="add"><summary>iCloud.com</summary><p>Open Contacts, select the people, open the gear menu at the bottom left and choose Export vCard.</p></details>
+<details class="add"><summary>Google Contacts</summary><p>Select the people, click Export, and choose vCard (for iOS Contacts).</p></details>
+</section>
+<section class="box"><h2><span class="step-n">2</span>Choose the file</h2>
+<form method="post" action="/people/import/preview" enctype="multipart/form-data">
+<label>vCard file<input type="file" name="file" accept=".vcf,text/vcard,text/x-vcard" multiple required></label>
+<button type="submit">Review contacts</button>
+</form>
+<p class="muted">Nothing is added yet: next you pick who to bring in. Photos aren't imported; faces come from Immich. Importing the same person again updates them instead of adding a duplicate, and details you typed in are kept.</p>
+</section>
+{foot}"#,
+        head = HEAD,
+        top = top(Some(menu), "people"),
+        foot = FOOT,
+    )
+}
+
+/// Above this many contacts the review list starts unticked: an address book is mostly not family.
+pub const IMPORT_TICKED_BY_DEFAULT: usize = 40;
+
+pub struct ImportReview<'a> {
+    /// Names the stashed upload in `POST /people/import/confirm`.
+    pub token: &'a str,
+    pub rows: &'a [people::ImportRow],
+    pub notice: Option<&'a str>,
+    /// Indices to tick; None ticks by default (everyone if the list is short, otherwise no one).
+    pub ticked: Option<&'a HashSet<usize>>,
+}
+
+/// Step 3: every contact in the file with a tick box. Nothing has been added yet.
+pub fn import_review(menu: &AccountMenu, v: &ImportReview) -> String {
+    let importable: Vec<&people::ImportRow> = v.rows.iter().filter(|r| r.name.is_some()).collect();
+    let nameless = v.rows.len() - importable.len();
+    let updating = importable.iter().filter(|r| r.existing.is_some()).count();
+    let fresh = importable.len() - updating;
+    let default_on = importable.len() <= IMPORT_TICKED_BY_DEFAULT;
+    let is_on = |r: &people::ImportRow| match v.ticked {
+        Some(set) => set.contains(&r.index),
+        None => default_on,
+    };
+    let count = importable.iter().filter(|r| is_on(r)).count();
+
+    let mut rows = String::new();
+    for r in &importable {
+        let name = r.name.as_deref().unwrap_or_default();
+        let status = match &r.existing {
+            Some(_) => r#"<span class="chip blue" style="margin:0 0 0 8px">Updates existing</span>"#,
+            None => r#"<span class="chip" style="margin:0 0 0 8px">New</span>"#,
+        };
+        let has = r
+            .has
+            .iter()
+            .map(|k| match *k {
+                "phone" => "Phone",
+                "email" => "Email",
+                "birthday" => "Birthday",
+                _ => "Address",
+            })
+            .collect::<Vec<_>>()
+            .join(" · ");
+        rows.push_str(&format!(
+            r#"<label class="rrow"><input type="checkbox" name="pick" value="{i}"{on}><span class="face small-face {tint}" aria-hidden="true">{init}</span><span class="grow"><b>{name}</b>{status}<span class="muted" style="display:block">{has}</span></span></label>"#,
+            i = r.index,
+            on = if is_on(r) { " checked" } else { "" },
+            tint = tint(name),
+            init = esc(&initials(name)),
+            name = esc(name),
+            has = if has.is_empty() { "Just a name".to_string() } else { esc(&has) },
+        ));
+    }
+    let mut summary = format!(
+        "{} {} found: {fresh} new, {updating} already in your tree.",
+        importable.len(),
+        if importable.len() == 1 { "contact" } else { "contacts" },
+    );
+    if nameless > 0 {
+        summary.push_str(&format!(" {nameless} without a name can't be imported."));
+    }
+    let hint = if v.ticked.is_none() && !default_on {
+        r#"<p class="notice">That's a lot of people. Tick the ones who belong in your family.</p>"#
+    } else {
+        ""
+    };
+    let body = if importable.is_empty() {
+        empty(
+            true,
+            Tone::Blue,
+            "No one to import",
+            "None of the contacts in that file has a name.",
+            r#"<a class="btn small outline" href="/people/import">Choose another file</a>"#,
+        )
+    } else {
+        format!(
+            r#"<form class="review" method="post" action="/people/import/confirm"><input type="hidden" name="token" value="{token}">
+<div class="review-tools" hidden><input type="search" placeholder="Filter by name" aria-label="Filter by name"><button type="button" class="btn small outline" data-all>Select all</button><button type="button" class="btn small outline" data-none>Select none</button></div>
+<div class="review-list">{rows}</div>
+<div class="review-bar"><button type="submit"><span>Import <span class="count">{count}</span> selected</span></button><a class="btn outline" href="/people">Cancel</a></div>
+</form>
+<script>(function(){{var f=document.querySelector('form.review');if(!f)return;var t=f.querySelector('.review-tools');t.hidden=false;var rows=[].slice.call(f.querySelectorAll('.rrow'));var c=f.querySelector('.count');function upd(){{c.textContent=rows.filter(function(r){{return r.querySelector('input').checked}}).length}}
+function setAll(v){{rows.forEach(function(r){{if(!r.hidden)r.querySelector('input').checked=v}});upd()}}
+t.querySelector('[data-all]').onclick=function(){{setAll(true)}};t.querySelector('[data-none]').onclick=function(){{setAll(false)}};
+t.querySelector('input').oninput=function(e){{var q=e.target.value.toLowerCase();rows.forEach(function(r){{r.hidden=!!q&&r.textContent.toLowerCase().indexOf(q)<0}})}};
+f.addEventListener('change',upd);upd()}})();</script>"#,
+            token = esc(v.token),
+        )
+    };
+    let notice = v.notice.map(|n| format!(r#"<p class="err" role="alert">{}</p>"#, esc(n))).unwrap_or_default();
+    format!(
+        r#"{head}{top}<main class="narrow"><p style="margin:0"><a href="/people/import">← Choose a different file</a></p>
+<h1 style="margin-top:8px">Choose who to bring in</h1><p class="subtitle">{summary}</p>
+{notice}{hint}
+<section class="box">{body}</section>
+{foot}"#,
+        head = HEAD,
+        top = top(Some(menu), "people"),
+        summary = esc(&summary),
+        foot = FOOT,
+    )
+}
+
+/// What an import did.
+pub struct ImportDone<'a> {
+    pub created: usize,
+    pub updated: usize,
+    /// The people it created: (id, name), first few only.
+    pub added: Vec<(&'a str, &'a str)>,
+    /// Property names left out and how many, e.g. ("PHOTO", 3).
+    pub ignored: Vec<(&'a str, usize)>,
+}
+
+/// Step 4: what was added, and where to go next.
+pub fn import_done(menu: &AccountMenu, v: &ImportDone) -> String {
+    let mut added = String::new();
+    for (id, name) in &v.added {
+        added.push_str(&format!(
+            r#"<div class="hrow"><span class="face small-face {tint}" aria-hidden="true">{init}</span><div class="grow"><a href="/people/{id}">{name}</a></div></div>"#,
+            tint = tint(id),
+            init = esc(&initials(name)),
+            id = esc(id),
+            name = esc(name),
+        ));
+    }
+    if v.created > v.added.len() {
+        added.push_str(&format!(r#"<p class="muted"><a href="/people">and {} more on the People page</a></p>"#, v.created - v.added.len()));
+    }
+    let added_box = if added.is_empty() {
+        String::new()
+    } else {
+        format!(r#"<section class="box"><h2>New people</h2>{added}</section>"#)
+    };
+    let notes = if v.ignored.is_empty() {
+        String::new()
+    } else {
+        let list = v.ignored.iter().map(|(k, n)| format!("{k} ×{n}")).collect::<Vec<_>>().join(", ");
+        let photos = if v.ignored.iter().any(|(k, _)| *k == "PHOTO") { " Photos come from the faces Immich recognises." } else { "" };
+        format!(r#"<p class="muted">Left out of the import: {}.{photos}</p>"#, esc(&list))
+    };
+    format!(
+        r#"{head}{top}<main class="narrow"><h1>Contacts imported</h1>
+<div class="tiles"><div class="tile"><b>{created}</b><span>{added_word}</span></div><div class="tile"><b>{updated}</b><span>updated</span></div></div>
+{added_box}{notes}
+<h2 style="margin-top:32px">What next</h2>
+<div class="ways">
+<div class="way"><span class="ico" style="background:#DCE9F7">{ic_person}</span><h3>Match faces</h3><p>Link each person to their face in Immich so their photos show up.</p><a class="go" href="/" style="color:#1F4F85">See faces to review</a></div>
+<div class="way"><span class="ico" style="background:#E1EEE6">{ic_tree}</span><h3>Connect them</h3><p>Say how people are related to you and the tree draws itself.</p><a class="go" href="/tree" style="color:#1F5C42">Open the tree</a></div>
+<div class="way"><span class="ico" style="background:#FBE3D2">{ic_book}</span><h3>Import more</h3><p>Have another file? Add it the same way.</p><a class="go" href="/people/import" style="color:#8A3E0C">Import contacts</a></div>
+</div>
+{foot}"#,
+        head = HEAD,
+        top = top(Some(menu), "people"),
+        created = v.created,
+        updated = v.updated,
+        added_word = if v.created == 1 { "person added" } else { "people added" },
         ic_person = ICON_PERSON,
+        ic_tree = ICON_TREE,
         ic_book = ICON_BOOK,
         foot = FOOT,
     )
@@ -632,7 +1170,7 @@ pub fn tree_page(menu: &AccountMenu, v: &TreeView) -> String {
             };
             format!(
                 r#"<aside class="panel" aria-label="Selected person"><div class="who">{face}<div><h2>{name}</h2><span class="muted">{sub}</span></div></div>{linked}{body}
-<a class="btn" href="/people/{id}">Open profile</a><a class="btn outline" href="/people/{id}#relationships">Add a relative</a></aside>"#,
+<a class="btn" href="/people/{id}">Open profile</a><a class="btn outline" href="/people/{id}/relatives/new">Add a relative</a></aside>"#,
                 face = face(p, "face"),
                 name = esc(&p.display_name),
                 sub = esc(&sub),
@@ -649,7 +1187,7 @@ pub fn tree_page(menu: &AccountMenu, v: &TreeView) -> String {
             .unconnected
             .iter()
             .filter_map(|id| v.by_id.get(id))
-            .map(|p| tree_card(p, "Not connected yet", &format!("/people/{}#relationships", p.id), false, ""))
+            .map(|p| tree_card(p, "Not connected yet", &format!("/people/{}/relatives/new", p.id), false, ""))
             .collect();
         format!(
             r#"<section class="box"><h2>Not connected to you yet</h2><p class="muted">Open someone and add how they're related to place them in the tree.</p><div class="loose">{cards}</div></section>"#
@@ -737,7 +1275,7 @@ pub fn people(
                 &format!("No one matches “{}”", esc(shown)),
                 "Check the spelling, or add them as someone new.",
                 &format!(
-                    r#"<form method="post" action="/people/new"><input type="hidden" name="name" value="{}"><button class="small" type="submit">Add “{}”</button></form>"#,
+                    r#"<form method="post" action="/people/new"><input type="hidden" name="name" value="{}"><button class="btn small" type="submit">Add “{}”</button></form>"#,
                     esc(shown),
                     esc(shown),
                 ),
@@ -757,12 +1295,9 @@ pub fn people(
     format!(
         r#"{head}{top}<main class="narrow"><h1>People</h1>{notice}{search}
 <section class="box" id="add-people"><h2>Add people</h2>
-<form method="post" action="/import" enctype="multipart/form-data">
-<label>Import contacts (vCard .vcf from Contacts: File → Export → Export vCard)
-<input type="file" name="file" accept=".vcf,text/vcard,text/x-vcard" multiple required></label>
-<button type="submit">Import</button>
-</form>
-<p class="muted">Importing the same contacts again updates them instead of adding duplicates; details you typed in are kept. Photos aren't imported; faces come from Immich. Open a person to link their face and add relationships.</p>
+<p>Bring people in from your address book. You choose who comes in before anything is added.</p>
+<p><a class="btn" href="/people/import">Import contacts</a></p>
+<p class="muted">Photos aren't imported; faces come from Immich. Open a person to link their face and add relationships.</p>
 <details class="add"><summary>Or add someone by hand</summary>
 <form method="post" action="/people/new"><label>Name<input name="name" required maxlength="200" autocomplete="off"></label><button type="submit">Add person</button></form>
 </details></section>
@@ -894,7 +1429,7 @@ pub fn person(
     // --- Immich face ---
     let current = match &p.immich_person_id {
         Some(_) => format!(
-            r#"<p>{face} Linked to this face in Immich.</p><form class="inline" method="post" action="/people/{id}/immich/unlink"><button type="submit">Unlink</button></form>"#,
+            r#"<p>{face} Linked to this face in Immich.</p><p><a class="btn small" href="/people/{id}/photos">See their photos</a></p><form class="inline" method="post" action="/people/{id}/immich/unlink"><button type="submit">Unlink</button></form>"#,
             face = face(p, "face small-face"),
             id = p.id,
         ),
@@ -956,32 +1491,10 @@ pub fn person(
     if rel_rows.is_empty() {
         rel_rows.push_str(r#"<tr><td class="muted">No relationships yet.</td></tr>"#);
     }
-    let options: String = everyone
-        .iter()
-        .filter(|o| o.id != p.id)
-        .map(|o| {
-            format!(
-                r#"<option value="{}">{}{}</option>"#,
-                o.id,
-                esc(&o.display_name),
-                if o.is_self { " (you)" } else { "" }
-            )
-        })
-        .collect();
-    let add_form = if options.is_empty() {
-        "<p class=\"muted\">Import more people to connect them.</p>".to_string()
-    } else {
-        format!(
-            r#"<form class="rel-add" method="post" action="/people/{pid}/relationships">{name} is the
-<select name="relation" aria-label="relationship"><option value="parent">parent</option><option value="child">child</option><option value="partner">partner</option><option value="sibling">sibling</option></select>
-of <select name="other" aria-label="person">{options}</select>
-<button type="submit">Add</button></form>"#,
-            pid = p.id,
-        )
-    };
+    let add_form = format!(r#"<p style="margin:16px 0 0"><a class="btn" href="/people/{}/relatives/new">Add a relative</a></p>"#, esc(&p.id));
 
     format!(
-        r#"{head}{top}<main class="narrow"><h1 class="person-title" style="display:flex;align-items:center">{face} {name}{you}</h1>{claim}{notice}
+        r#"{head}{top}<main class="narrow">{subnav}<h1 class="person-title" style="display:flex;align-items:center">{face} {name}{you}</h1>{claim}{notice}
 <section class="box" id="relationships"><h2>Relationships</h2><table>{rel_rows}</table>{add_form}</section>
 {journal_block}
 <section class="box" id="immich"><h2>Face in Immich</h2>{current}{picker}</section>
@@ -990,6 +1503,12 @@ of <select name="other" aria-label="person">{options}</select>
         head = HEAD,
         top = top(Some(menu), "people"),
         face = face(p, "face"),
+        // The People link lives here on your own page, not in the phone's bottom bar.
+        subnav = if p.is_self {
+            format!(r#"<nav class="subnav" aria-label="Profile"><a href="/people">People</a><a href="/people/{}/photos">Photos</a></nav>"#, esc(&p.id))
+        } else {
+            String::new()
+        },
         you = if p.is_self { r#" <span class="muted">(you)</span>"# } else { "" },
         claim = if p.is_self {
             String::new()
@@ -1197,7 +1716,7 @@ pub fn journal_page(menu: &AccountMenu, v: &JournalView) -> String {
         ));
     }
     if day_entries.is_empty() {
-        let first = format!(r#"<a class="btn orange" href="{}">{{}}</a>"#, esc(&new_href));
+        let cta = |label: &str| format!(r#"<a class="btn orange" href="{}">{label}</a>"#, esc(&new_href));
         day_entries = if v.entries.is_empty() {
             match v.only {
                 Some(p) => empty(
@@ -1205,14 +1724,14 @@ pub fn journal_page(menu: &AccountMenu, v: &JournalView) -> String {
                     Tone::Orange,
                     &format!("No stories about {} yet", esc(&p.display_name)),
                     "Write one and it shows up on their page and here.",
-                    &first.replace("{}", "New entry"),
+                    &cta("New entry"),
                 ),
                 None => empty(
                     false,
                     Tone::Orange,
                     "Your family journal is empty",
                     "Write down the stories: a first word, a trip, a recipe. Tag the people in them and each entry shows up on their page.",
-                    &first.replace("{}", "Write the first story"),
+                    &cta("Write the first story"),
                 ),
             }
         } else if v.selected > v.today {

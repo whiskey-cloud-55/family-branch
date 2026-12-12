@@ -42,20 +42,76 @@ Logo: green tile with a cream leaf, two branches feeding into a dark green "ch".
 - Nav moves to a fixed bottom tab bar (Tree / People / Journal), 3 equal columns, safe-area aware. Active tab keeps the pale green pill. Body gets bottom padding to clear it.
 - Page padding 16, h1 28, cards radius 14 with 16 padding. Inputs stay 16px+ so iOS doesn't zoom on focus.
 - Tree: the generation toggle fills the width; the tree canvas scrolls sideways inside its card; the side panel drops below at full width.
-- Journal: calendar and day view stack full width; calendar cells shrink, photo grids use 110px tiles.
+- Journal: calendar and day view stack full width; calendar cells shrink, photo grids use 100px tiles (three across on a 375px phone).
 - Person and People pages: detail rows stack (label + action on one line, value below); the Immich face picker is a 3-column grid.
 - Tap targets: inline buttons and small buttons are 44px tall.
 - Checked at 375px with no horizontal overflow: Tree (home), Journal calendar and day view, New entry form, Person, People (import, privacy list, per-person cards), Disconnect, Sign in, and the open account menu. Not checked: the Immich photo picker on a day that has photos, the edit-entry page, and real devices. 
 
 ## Home (built 2026-12-11, `home_page` in `src/pages.rs`)
 
-- `/` is now Home; the family tree moved to `/tree`. Nav is Home / Tree / People / Journal (four equal tabs in the phone bottom bar).
-- Follows `Main.dc.html`: hero with the tree CTA and "Import contacts" (goes to `/people#add-people`), "Three ways in" cards, "Faces to review", "Coming up". The hero preview is a decorative SVG with no letters and no sample names. On phones the preview is hidden and the CTAs stack full width.
-- Faces to review: a visible Immich face nobody is linked to whose name matches (case-insensitive) a person with no face. The button, Review, opens that person's face picker (`/people/{id}#immich`), so nothing links without a click there. Shows up to 5, then a count of other unlinked faces. Unnamed faces are only counted, because naming happens in Immich, not here.
-- Coming up: birthdays of living people in the next 60 days, up to 8, with "turns N" when the birth year is known.
-- Not built: anniversaries (relationships have no dates yet), so "Coming up" is birthdays only.
-- Verified only as a static render of the real markup and CSS at 1280px and 375px with sample data. The Rust was not compiled or tested in this session (no toolchain, Docker blocked): run `cargo test` before deploying.
+Home is the landing page at `/`, and it is about "me": the person the account has claimed as themselves ("This is me", `people::ensure_self`). The tree lives at `/tree`. Nav is Home / Tree / People / Journal (four equal tabs in the phone bottom bar).
+
+- "Me" card: their face (112px, initials if no Immich face), a "You" chip, name, "Born 1982" style dates, and three buttons: Open my profile, Family tree, New story (pre-filled with today and them).
+- Your family: parents, partner, children, siblings in that order, each with how they relate to me and their dates, up to 8, then "N more in the tree". Empty: "No relatives added yet" (Add a relative), or "No one else yet" (Add people) when the tree has only me.
+- Recent stories: the 3 newest stories about me, each linking to that day in the journal, then "All your stories". Empty: "No stories about you yet" (Write one).
+- Faces to review: a visible Immich face nobody is linked to whose name matches (case-insensitive) a person with no face. Review opens that person's face picker (`/people/{id}#immich`), so nothing links without a click there. Up to 5, then a count of other unlinked faces. Unnamed faces are only counted, because naming happens in Immich.
+- Coming up: birthdays of living people in the next 60 days, up to 8, with "turns N" when the birth year is known. Everyone in the tree, not only my family.
+- A brand-new tree (no relatives and no stories) also gets a short intro line under the name and the "Three ways in" cards. They disappear once there is something to show.
+- Phone: the me card stacks, buttons go full width, the two-column rows become one column.
+- Not built: anniversaries (relationships have no dates yet).
+- Verified only as a static render of the same markup and CSS at 1280px and 375px with sample data. The Rust was not compiled or tested (no toolchain, Docker blocked): run `cargo test`.
+
+## Empty states (built 2026-12-11, `empty()` in `src/pages.rs`)
+
+One component: a dashed #C9D3CB card on cream with an icon in a tinted circle, a title, one line of help and optional buttons. Two sizes: full (centred, for a whole page or section; buttons stack full width on phones) and `slim` (left-aligned, for inside a card).
+
+- Tree, nobody else yet: "Your tree starts with you", button Add people (`/people#add-people`).
+- Tree, people exist but none connected: same title, "You have N people but none are connected yet...", button Choose someone.
+- Journal with no entries at all: "Your family journal is empty", orange button Write the first story. Filtered to a person with no entries: "No stories about X yet", button New entry.
+- Journal, a day with nothing (others exist): slim "Nothing written for this day". Future days show nothing extra; the header already says so.
+- People search with no match: slim "No one matches “q”" with an Add “q” button that creates that person.
+- Home: slim "No suggested matches" and "No birthdays in the next 60 days".
+- Left as plain muted lines on purpose: person page (no stories, no details, no relationships, face not linked), photo picker with no photos, Immich-unreachable messages.
+- Verified as a static render at 1280px and 375px. The Rust was not compiled or tested (no toolchain, Docker blocked): run `cargo test`.
+
+## Add a relative (built 2026-12-11, `add_relative_page` in `src/pages.rs`)
+
+A two-step page at `/people/{id}/relatives/new`, replacing the "X is the [parent] of [Y]" dropdown sentence on the person page, which was easy to get backwards. The relative is always the subject: "Who is Tim's parent?".
+
+- Entry points, all the same page: the person page's Relationships box (button), the tree side panel, an unconnected person's tree card, and "Add a relative" on Home.
+- Step 1: four cards (Parent, Partner, Child, Sibling) with a one-line help each, selected one in blue. They are links (`?as=child`), so there is no JavaScript. Two columns on phones. An unknown value shows step 1 again.
+- Step 2, "Who is Tim's child?": (a) a search box and a list of people already in the tree who are not yet linked to them in any way, 12 at a time with "N more. Search to narrow the list.", each with a Choose button; (b) "Someone new": a name field (prefilled from the search) that creates the person and links them in one go.
+- After adding, it returns to the same step with "Theo is now Tim's child. Add another below, or go back to Tim or see the tree.", because people usually add several in a row.
+- Errors show in red on the page: no name, someone not in the tree, or a conflicting link (a parent can't also be a partner).
+- The old `/people/{id}/relationships` POST still exists (used by Remove and by tests). Only its form was removed from the page.
+- Verified as a static render at 1280px and 375px with sample data. The Rust was not compiled or tested (no toolchain, Docker blocked): run `cargo test`.
+
+## Import contacts (built 2026-12-11, `import_page`, `import_review`, `import_done` in `src/pages.rs`)
+
+The problem it solves: a Contacts export is the whole address book, but a family tree wants only family. So nothing is added until you choose who comes in.
+
+- People page: "Add people" now has an Import contacts button (and "Or add someone by hand"); the old file picker is gone from it.
+- Step 1, `/people/import`: how to export a vCard (Contacts on a Mac, iCloud.com, Google Contacts) with the advice to export only family, then a file picker. Button: Review contacts.
+- Step 2, review: every contact with a tick box, avatar, name, a New or "Updates existing" chip, and which details it holds (Phone, Email, Birthday, Address). Summary line: "N contacts found: X new, Y already in your tree", plus how many have no name and can't be imported. A short list (40 or fewer) starts ticked; a bigger one starts unticked with "That's a lot of people. Tick the ones who belong in your family." With JavaScript a filter box, Select all / Select none and a live count appear; without it the page still works. The Import button stays at the bottom while scrolling (above the phone tab bar).
+- Step 3, done: tiles for added and updated, links to the first 10 people added, what was left out (PHOTO and so on), and three next steps: Match faces (Home), Connect them (tree), Import more.
+- Uploads wait in memory for 30 minutes between review and confirm, one per person. A restart or timeout shows "That upload has expired. Choose the file again."
+- The old `POST /import` (import everything at once) still exists for tests and scripts.
+
+## Phone nav and My Profile (2026-12-11)
+
+- The phone bottom bar is now three tabs: Home, Tree, Journal. People is hidden there.
+- On My Profile (your own person page) a top nav with a People pill sits above the name. Other people's pages have no such nav, so on a phone the way back to People is Home, My Profile or search. Desktop still shows People in the header.
+- Verified as static renders at 1280px and 375px with sample data. The Rust was not compiled or tested (no toolchain, Docker blocked): run `cargo test`.
+
+## Photos page (built 2026-12-11, `photos_page` in `src/pages.rs`, route `/people/{id}/photos`)
+
+One person's photos from the Immich face they're linked to, newest first, grouped under month headings ("March 2025"). Tiles are square, open the large preview in a new tab, and videos carry a small play badge. "The newest 60 photos." with a Show more button (60 at a time, up to 960) when there may be more; "Write a story" starts a journal entry for that person.
+
+- Entry points: a "See their photos" button in the person page's Face in Immich box (once linked), and a Photos pill next to People in the top nav on My Profile.
+- Empty states: not linked ("Link X's face first", Pick their face), not connected to Immich (Sign in), Immich unreachable (slim, Try again), linked but no photos.
+- Not built, on purpose: no albums, no tagging or deleting here (Immich owns photos), no photos of several people together.
+- Rust not compiled or tested; verified as a static render at 1280px and 375px.
 
 ## Not designed yet
 
-Photos page, contacts import flow, add-relative flow, empty states.
+Nothing on the original list. Open questions for later: person-page redesign and sharing circles (with the Coding session).
