@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Live checks against the dev machine test Immich (never production) for the "Connect to Immich" design:
+# Live checks against the dev test Immich (never production) for the "Connect to Immich" design:
 #   1. Can a login session token create a scoped API key?
 #   2. Which endpoints does a read-only key reach, and which scope do thumbnails need?
 #   3. Do the plugin/workflow endpoints exist on this server?

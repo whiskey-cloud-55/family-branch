@@ -33,7 +33,7 @@ Built for other people to run, so no secret is hand-edited into an `.env`.
   - *Birthday calendar (decided and built 2026-12-14):* a third switch per group, **Birthday calendar**. With it on, the owner can say who each member is in their tree ("In your tree"), and the member's calendar names everyone from that person's side ("Tim's birthday (your parent)"); unplaced members get plain names. Members make their own subscribe link at `/shared/<owner>/calendar` or `/s/<token>/calendar` (shown once, replaceable). It is a separate secret from the private link (`group_feed` table, SHA-256 only, `viewer` = `u:<user>` or `m:<member>`), so handing it to a calendar host never gives away the tree pages. The feed `/birthdays/<token>.ics` checks access on every fetch: it stops when the switch goes off, the member is removed, or the owner disconnects. Only names and birthdays of living people; private birthdays are left out.
 - **Fallbacks:** SSO-only Immich servers may refuse password login, so the setup page also accepts a pasted key. `IMMICH_API_KEY` (or a Docker secret file) stays as a dev/advanced override.
 - **Immich API (v3.4.2 OpenAPI spec, checked 2026-12-08):** `POST /auth/login` returns an `accessToken`; `POST /api-keys` takes `name` + `permissions` (min 1) and returns the `secret` once; `DELETE /api-keys/{id}`, `GET /api-keys/me`, `POST /auth/validateToken` exist. Never use `all`.
-- **Live-tested on the dev machine dev Immich v3.4.2 (2026-12-10, `dev/check-immich-auth.sh`):**
+- **Live-tested on the dev Immich v3.4.2 (2026-12-10, `dev/check-immich-auth.sh`):**
   - A login session token **can** create a scoped key (`POST /api-keys` → 201), and can update and delete it.
   - Key scopes: **`person.read`, `face.read`, `asset.read`, `asset.view`, `album.read`.** `person.read` alone covers people and face thumbnails (`/people/{id}/thumbnail`); photo thumbnails (`/assets/{id}/thumbnail`) need `asset.view` (403 without it). Photo search `POST /search/metadata` (`takenAfter`/`takenBefore`, `personIds`) works with `asset.read` (checked 2026-12-11 on v3.4.2); `/assets/statistics` and `/server/about` need scopes we don't ask for.
   - `GET /users/me` needs `user.read` (403 without). Not needed: the login response already returns `userId`, and `GET /api-keys/me` works with the key.
@@ -102,7 +102,7 @@ Schema v1 (2026-12-10, `src/db.rs`; version in `PRAGMA user_version`):
 
 ## Host
 
-production (Mac, Docker, Tailscale-only). Prefer self-hosted, open source, plain files.
+The production machine (Mac, Docker, Tailscale-only). Prefer self-hosted, open source, plain files.
 
 ## First steps
 
@@ -112,10 +112,10 @@ production (Mac, Docker, Tailscale-only). Prefer self-hosted, open source, plain
 
 ## Environments
 
-- **dev machine = dev.** All building and testing happens here, against the throwaway Immich in `dev/immich/` (http://localhost:2283, pinned to production's version). `.env.example` defaults to it.
-- **production = production.** Real photo library. Nothing points at production until a version has been verified on dev machine. Never aim dev builds, test imports or API experiments at production's Immich or its API key.
+- **Dev machine.** All building and testing happens here, against the throwaway Immich in `dev/immich/` (http://localhost:2283, pinned to production's version). `.env.example` defaults to it.
+- **Production machine.** Real photo library. Nothing points at production until a version has been verified on the dev machine. Never aim dev builds, test imports or API experiments at production's Immich or its API key.
 
-## Running the companion service (dev, on dev machine)
+## Running the companion service (dev machine)
 
 Written in Rust (axum, SQLite, reqwest). Multi-stage Docker build, so the runtime image is just the binary.
 
@@ -127,6 +127,6 @@ Written in Rust (axum, SQLite, reqwest). Multi-stage Docker build, so the runtim
 
 Local dev: `cargo test`, then `DB_PATH=./data/family-branch.db BIND_ADDR=127.0.0.1:8000 cargo run`.
 
-## Deploying to production (production)
+## Deploying to production
 
-Only after it works on dev machine. Use a separate `.env` on production with production's `IMMICH_URL` and its own API key, and set `FAMILY_BRANCH_BIND` to production's tailnet IP.
+Only after it works on the dev machine. Use a separate `.env` on production with production's `IMMICH_URL` and its own API key, and set `FAMILY_BRANCH_BIND` to production's tailnet IP.

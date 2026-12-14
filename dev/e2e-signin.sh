@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# End-to-end check of "Connect to Immich" against the running dev machine containers:
+# End-to-end check of "Connect to Immich" against the running dev containers:
 # Family Branch (localhost:8099) + test Immich (localhost:2283). Never production.
 # Uses the test login in dev/test-account.env. Prints statuses only, never secrets.
 # Ends by disconnecting, so it leaves no "Family Branch" key behind in Immich.
