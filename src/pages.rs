@@ -51,7 +51,7 @@ details.account summary:focus-visible{outline:2px solid #2F6FB0;outline-offset:2
 .sw-sel{width:14px;height:14px;border-radius:4px;border:2px solid #2F6FB0}.sw-bd{width:14px;height:14px;border-radius:7px;background:#E07A2F}
 .toggle{display:flex;gap:4px;padding:4px;border-radius:12px;background:#EDF1ED}.toggle a{min-height:40px;display:flex;align-items:center;padding:0 16px;border-radius:9px;color:#1F2A24;text-decoration:none;font-size:15px;font-weight:500}.toggle a.on{background:#fff;color:#1F5C42;font-weight:600}
 .tree-row{display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start}.tree-wrap{flex:1 1 600px;min-width:0;overflow-x:auto;background:#F3F7F4;border:1px solid #DDE4DD;border-radius:16px}
-.canvas{position:relative}.ln{position:absolute;background:#B9C8BE}
+.canvas{position:relative;margin-left:auto;margin-right:auto}.ln{position:absolute;background:#B9C8BE}
 .tcard{position:absolute;width:168px;height:68px;padding:0 12px;display:flex;align-items:center;gap:10px;background:#fff;border:1px solid #C9D3CB;border-radius:12px;text-decoration:none;color:#1F2A24}.tcard:hover{color:#1F2A24;border-color:#2F6FB0}.tcard.sel{border:2px solid #2F6FB0}
 .tcard .av{flex:0 0 40px;width:40px;height:40px;border-radius:20px;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:600;object-fit:cover}
 .tcard .nm{display:flex;flex-direction:column;min-width:0}.tcard .nm b{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tcard .nm span{font-size:12px;color:#4A5750;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -104,9 +104,9 @@ form.search-in input{margin:0 0 8px;border-radius:20px}form.hrow{margin:0}form.h
 .review-bar{position:sticky;bottom:0;display:flex;flex-wrap:wrap;gap:12px;padding:16px 0 4px;margin-top:8px;background:#fff;border-top:1px solid #EDF1ED}
 .tiles{display:flex;gap:16px;margin:16px 0}.tile{flex:1 1 0;display:flex;flex-direction:column;padding:18px 22px;background:#fff;border:1px solid #DDE4DD;border-radius:16px}.tile b{font-size:36px;line-height:1.1;font-weight:600}.tile span{color:#4A5750}
 .subnav{display:flex;gap:4px;margin:0 0 16px;padding-bottom:12px;border-bottom:1px solid #DDE4DD}.subnav a{padding:8px 18px;border:1.5px solid #C9D3CB;border-radius:20px;background:#fff;text-decoration:none;font-weight:600;color:#1F5C42}.subnav a:hover{background:#EDF1ED;color:#1F2A24}.subnav a.on{font-weight:600;color:#1F5C42;background:#E1EEE6}
-label.check{display:flex;align-items:center;gap:10px;font-size:16px;font-weight:500;color:#1F2A24;margin:10px 0}label.check input{width:20px;height:20px;margin:0}
+label.check{display:flex;align-items:center;gap:10px;font-size:16px;font-weight:500;color:#1F2A24;margin:10px 0}label.check input{width:20px;height:20px;margin:0}label.check{flex-wrap:wrap}label.check .muted{flex:1 1 100%;margin-left:30px;font-weight:400;font-size:14px}.actions{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 0}.actions form{margin:0}
 .group{border-top:1px solid #EDF1ED;padding-top:16px;margin-top:16px}.group:first-of-type{border-top:0;margin-top:0;padding-top:0}.group h3{margin:0 0 8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.members{list-style:none;margin:0 0 12px;padding:0}.members li{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 0;border-bottom:1px solid #EDF1ED}.members li .grow{flex:1 1 200px}
+.members{list-style:none;margin:0 0 12px;padding:0}.members li{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 0;border-bottom:1px solid #EDF1ED}.members li .grow{flex:1 1 200px}.mctl{display:flex;gap:8px;align-items:center}.mctl form{margin:0}
 .secret{font-family:ui-monospace,monospace;font-size:14px;word-break:break-all;background:#F2F5F2;padding:12px 14px;border-radius:10px}
 .photos .ph{position:relative;display:block}.photos .ph .play{position:absolute;right:8px;bottom:8px;width:28px;height:28px;border-radius:14px;background:rgba(31,42,36,.7);color:#fff;font-size:12px;line-height:28px;text-align:center}
 h2.month{margin:28px 0 12px;font-size:18px}.more{text-align:center;margin:24px 0}
@@ -122,7 +122,7 @@ form.search{order:5;flex:1 0 100%}form.search input{width:100%;height:44px}
 nav.main{position:fixed;left:0;right:0;bottom:0;z-index:20;display:grid;grid-template-columns:repeat(2,1fr);gap:0;padding:6px 8px calc(6px + env(safe-area-inset-bottom));background:#FAF9F5;border-top:1px solid #DDE4DD}
 nav.main a[href="/people"]{display:none}nav.main a{text-align:center;padding:12px 0;border-radius:14px;font-size:15px}
 .menu{min-width:0;width:min(280px,calc(100vw - 32px))}.menu a,.menu button{padding:12px 16px}
-form.inline button{min-height:44px;white-space:nowrap}.btn.small{min-height:44px}
+form.inline button{min-height:44px;white-space:nowrap}.members li{display:block}.members li .mctl{margin-top:12px}.members select{width:100%}.btn.small{min-height:44px}
 .tree-head{flex-direction:column;align-items:stretch;gap:12px}.toggle{width:100%}.toggle a{flex:1;justify-content:center;padding:0 6px;font-size:14px;white-space:nowrap}.legend{gap:12px}
 .tree-row{gap:16px}.tree-wrap{flex:1 1 100%;-webkit-overflow-scrolling:touch}
 .panel{flex:1 1 100%;max-width:none;min-width:0;padding:18px 16px}
@@ -358,27 +358,20 @@ fn birthday_soon(p: &PersonView, today: (i64, u32, u32)) -> Option<String> {
     (tree::days_until(today, (m, d)) <= 60).then(|| format!("{} {d}", tree::month_name(m)))
 }
 
-fn tree_card(p: &PersonView, relation: &str, href: &str, selected: bool, style: &str, sh: Option<&SharedTree>) -> String {
+/// A person in the tree: a link to their page (`href`), or a plain card in a shared tree.
+/// `root`: the person the tree is centred on (the page scrolls to them).
+fn tree_card(p: &PersonView, relation: &str, href: Option<&str>, root: bool, style: &str, sh: Option<&SharedTree>) -> String {
     let av = match face_src(p, sh) {
         Some(src) => format!(r#"<img class="av" src="{}" alt="" loading="lazy">"#, esc(&src)),
         None => format!(r#"<span class="av {}">{}</span>"#, tint(&p.id), esc(&initials(&p.display_name))),
     };
     let sub = lifespan(p).unwrap_or_else(|| relation.to_string());
-    format!(
-        r#"<a class="tcard{sel}" href="{href}" style="{style}"{cur}>{av}<span class="nm"><b>{name}</b><span>{sub}</span></span></a>"#,
-        sel = if selected { " sel" } else { "" },
-        cur = if selected { r#" aria-current="true""# } else { "" },
-        href = esc(href),
-        name = esc(&p.display_name),
-        sub = esc(&sub),
-    )
-}
-
-fn name_chips(ids: &[String], by_id: &HashMap<String, &PersonView>, gens: usize, tree_href: &str) -> String {
-    ids.iter()
-        .filter_map(|id| by_id.get(id))
-        .map(|p| format!(r#"<a class="chip" href="{}?p={}&amp;g={gens}">{}</a>"#, esc(tree_href), esc(&p.id), esc(&p.display_name)))
-        .collect()
+    let inner = format!(r#"{av}<span class="nm"><b>{}</b><span>{}</span></span>"#, esc(&p.display_name), esc(&sub));
+    let class = if root { "tcard root" } else { "tcard" };
+    match href {
+        Some(h) => format!(r#"<a class="{class}" href="{}" style="{style}">{inner}</a>"#, esc(h)),
+        None => format!(r#"<div class="{class}" style="{style}">{inner}</div>"#),
+    }
 }
 
 /// Someone else's tree, opened from Shared or a private link.
@@ -394,7 +387,8 @@ pub struct TreeView<'a> {
     pub layout: &'a tree::Layout,
     pub by_id: &'a HashMap<String, &'a PersonView>,
     pub rels: &'a [RelationshipRow],
-    pub selected: String,
+    /// The person the tree is centred on: you, or whoever `?p=` names.
+    pub root: String,
     /// Generations asked for (2, 3 or 4).
     pub gens: usize,
     /// Set when a family member is looking at someone else's tree.
@@ -1117,9 +1111,12 @@ fn tree_inner(menu: Option<&AccountMenu>, v: &TreeView) -> String {
     let sh = v.shared.as_ref();
     // Your own tree is Home ("/"); a shared one lives under its share.
     let tree_href = sh.map(|s| format!("{}/tree", s.base)).unwrap_or_else(|| "/".into());
-    let person_href = |id: &str| match sh {
-        Some(s) => format!("{}/people/{id}", s.base),
-        None => format!("/people/{id}"),
+    // Cards open the person's page in your own tree; a shared tree's cards are plain.
+    let person_href = |id: &str| sh.is_none().then(|| format!("/people/{id}"));
+    // Your own tree, centred on someone else (`?p=`): labels are from their side.
+    let recentred = match (sh, v.home) {
+        (None, Some(h)) if h.me.id != v.root => v.by_id.get(&v.root).copied(),
+        _ => None,
     };
     let today = tree::today();
     let relation_of: HashMap<&str, &str> = v
@@ -1130,6 +1127,7 @@ fn tree_inner(menu: Option<&AccountMenu>, v: &TreeView) -> String {
         .map(|n| match (sh, n.relation.as_str()) {
             // Labels are relative to the tree's owner; in a shared tree that isn't "You".
             (Some(s), "You") => (n.person_id.as_str(), s.from),
+            (None, "You") if recentred.is_some() => (n.person_id.as_str(), "Centre of this view"),
             (_, r) => (n.person_id.as_str(), r),
         })
         .collect();
@@ -1142,9 +1140,9 @@ fn tree_inner(menu: Option<&AccountMenu>, v: &TreeView) -> String {
     }
     for c in &v.layout.cards {
         let Some(p) = v.by_id.get(&c.person_id) else { continue };
-        let href = format!("{tree_href}?p={}&g={}", p.id, v.gens);
         let style = format!("left:{}px;top:{}px", c.x, c.y);
-        canvas.push_str(&tree_card(p, relation_of.get(p.id.as_str()).copied().unwrap_or(""), &href, p.id == v.selected, &style, sh));
+        let href = person_href(&p.id);
+        canvas.push_str(&tree_card(p, relation_of.get(p.id.as_str()).copied().unwrap_or(""), href.as_deref(), p.id == v.root, &style, sh));
         if let Some(b) = birthday_soon(p, today) {
             canvas.push_str(&format!(
                 r#"<span class="bday" style="left:{}px;top:{}px" title="Birthday soon">{}</span>"#,
@@ -1160,7 +1158,7 @@ fn tree_inner(menu: Option<&AccountMenu>, v: &TreeView) -> String {
             format!(
                 r#"<a href="{t}?p={p}&amp;g={n}"{on}>{n} generations</a>"#,
                 t = esc(&tree_href),
-                p = esc(&v.selected),
+                p = esc(&v.root),
                 on = if *n == v.gens { r#" class="on" aria-current="true""# } else { "" },
             )
         })
@@ -1191,77 +1189,6 @@ fn tree_inner(menu: Option<&AccountMenu>, v: &TreeView) -> String {
         )
     };
 
-    // Side panel for the selected person.
-    let panel = match v.by_id.get(&v.selected) {
-        None => String::new(),
-        Some(p) => {
-            let mut parents = Vec::new();
-            let mut partners = Vec::new();
-            let mut children = Vec::new();
-            let mut siblings = Vec::new();
-            for r in v.rels {
-                if let Some((other, how)) = r.from_side(&p.id) {
-                    // `how` is how p relates to other.
-                    match how {
-                        people::Relation::ChildOf => parents.push(other),
-                        people::Relation::ParentOf => children.push(other),
-                        people::Relation::PartnerOf => partners.push(other),
-                        people::Relation::SiblingOf => siblings.push(other),
-                    }
-                }
-            }
-            let group = |title: &str, ids: &[String], first: bool| {
-                if ids.is_empty() {
-                    String::new()
-                } else {
-                    format!(
-                        r#"<div class="grp{}"><span>{title}</span><div>{}</div></div>"#,
-                        if first { " first" } else { "" },
-                        name_chips(ids, v.by_id, v.gens, &tree_href)
-                    )
-                }
-            };
-            let groups = [
-                ("Parents", &parents),
-                ("Partner", &partners),
-                ("Children", &children),
-                ("Siblings", &siblings),
-            ];
-            let mut body = String::new();
-            let mut first = true;
-            for (t, ids) in groups {
-                if !ids.is_empty() {
-                    body.push_str(&group(t, ids, first));
-                    first = false;
-                }
-            }
-            if body.is_empty() {
-                body = r#"<p class="muted first" style="margin:0;padding-top:12px;border-top:1px solid #EDF1ED">No relatives added yet.</p>"#.into();
-            }
-            let sub = lifespan(p).unwrap_or_else(|| relation_of.get(p.id.as_str()).copied().unwrap_or("").to_string());
-            let linked = if p.immich_person_id.is_some() {
-                r#"<span class="chip blue" style="align-self:flex-start;margin:0">Linked to Immich</span>"#
-            } else {
-                ""
-            };
-            let actions = match sh {
-                Some(_) => format!(r#"<a class="btn" href="{}">Open profile</a>"#, esc(&person_href(&p.id))),
-                None => format!(
-                    r#"<a class="btn" href="/people/{id}">Open profile</a><a class="btn outline" href="/people/{id}/relatives/new">Add a relative</a>"#,
-                    id = esc(&p.id)
-                ),
-            };
-            let linked = if sh.is_some() { "" } else { linked };
-            format!(
-                r#"<aside class="panel" aria-label="Selected person"><div class="who">{face}<div><h2>{name}</h2><span class="muted">{sub}</span></div></div>{linked}{body}
-{actions}</aside>"#,
-                face = face_in(p, "face", sh),
-                name = esc(&p.display_name),
-                sub = esc(&sub),
-            )
-        }
-    };
-
     let unconnected = if v.tree.unconnected.is_empty() {
         String::new()
     } else {
@@ -1270,10 +1197,7 @@ fn tree_inner(menu: Option<&AccountMenu>, v: &TreeView) -> String {
             .unconnected
             .iter()
             .filter_map(|id| v.by_id.get(id))
-            .map(|p| match sh {
-                Some(_) => tree_card(p, "Not connected yet", &person_href(&p.id), false, "", sh),
-                None => tree_card(p, "Not connected yet", &format!("/people/{}/relatives/new", p.id), false, "", None),
-            })
+            .map(|p| tree_card(p, "Not connected yet", person_href(&p.id).as_deref(), false, "", sh))
             .collect();
         match sh {
             Some(s) => format!(
@@ -1288,12 +1212,12 @@ fn tree_inner(menu: Option<&AccountMenu>, v: &TreeView) -> String {
     let count = v.by_id.len();
     format!(
         r#"{head}{top}<main>
-<div class="tree-head"><div><h1>{title}</h1><p class="subtitle">{count} {noun} in {whose} tree</p></div>
-<div class="legend"><span class="k"><span class="sw-sel"></span>Selected</span><span class="k"><span class="sw-bd"></span>Birthday soon</span><nav class="toggle" aria-label="Generations shown">{toggle}</nav>{new_story}</div></div>
+<div class="tree-head"><div><h1>{title}</h1><p class="subtitle">{count} {noun} in {whose} tree{centred}</p></div>
+<div class="legend"><span class="k"><span class="sw-bd"></span>Birthday soon</span><nav class="toggle" aria-label="Generations shown">{toggle}</nav>{new_story}</div></div>
 {hint}
-<div class="tree-row" id="tree"><div class="tree-wrap"><div class="canvas" style="width:{w}px;height:{h}px">{canvas}</div></div>{panel}</div>
+<div class="tree-row" id="tree"><div class="tree-wrap"><div class="canvas" style="width:{w}px;height:{h}px">{canvas}</div></div></div>
 {unconnected}{around}
-<script>(function(){{var c=document.querySelector('.tcard.sel'),w=document.querySelector('.tree-wrap');if(c&&w){{w.scrollLeft=Math.max(0,c.offsetLeft+c.offsetWidth/2-w.clientWidth/2);}}}})();</script>
+<script>(function(){{var c=document.querySelector('.tcard.root'),w=document.querySelector('.tree-wrap');if(c&&w){{w.scrollLeft=Math.max(0,c.offsetLeft+c.offsetWidth/2-w.clientWidth/2);}}}})();</script>
 {foot}"#,
         head = HEAD,
         top = top(menu, if sh.is_some() { "shared" } else { "home" }),
@@ -1303,6 +1227,10 @@ fn tree_inner(menu: Option<&AccountMenu>, v: &TreeView) -> String {
         },
         around = v.home.map(around_you).unwrap_or_default(),
         noun = if count == 1 { "person" } else { "people" },
+        centred = match recentred {
+            Some(p) => format!(r#" · centred on {}, relationships are to them. <a href="/">Back to you</a>"#, esc(&p.display_name)),
+            None => String::new(),
+        },
         title = match sh {
             Some(s) => format!("{}\u{2019}s family tree", esc(s.from)),
             None => "Family tree".into(),
@@ -1681,7 +1609,7 @@ pub fn person(
     let add_form = format!(r#"<p style="margin:16px 0 0"><a class="btn" href="/people/{}/relatives/new">Add a relative</a></p>"#, esc(&p.id));
 
     format!(
-        r#"{head}{top}<main class="narrow">{subnav}<h1 class="person-title" style="display:flex;align-items:center">{face} {name}{you}</h1>{claim}{notice}
+        r#"{head}{top}<main class="narrow">{subnav}<h1 class="person-title" style="display:flex;align-items:center">{face} {name}{you}</h1><div class="actions"><a class="btn small outline" href="/?p={tree_id}">Show in tree</a>{claim}</div>{notice}
 <section class="box" id="relationships"><h2>Relationships</h2><table>{rel_rows}</table>{add_form}</section>
 {journal_block}
 <section class="box" id="immich"><h2>Face in Immich</h2>{current}{picker}</section>
@@ -1701,11 +1629,12 @@ pub fn person(
             String::new()
         } else {
             format!(
-                r#"<form class="inline" method="post" action="/people/{id}/me" style="display:block;margin-top:12px"><button type="submit" title="Centre your tree and journal on {name}">This is me</button></form>"#,
+                r#"<form class="inline" method="post" action="/people/{id}/me"><button type="submit" title="Centre your tree and journal on {name}">This is me</button></form>"#,
                 id = esc(&p.id)
             )
         },
         fields = field_rows(p, true),
+        tree_id = esc(&p.id),
         add = add_field_form(&p.id, "person"),
         foot = FOOT,
     )

@@ -187,13 +187,23 @@ pub fn may_see_photo(st: &Store, owner: &str, viewer: Viewer, asset: &str) -> Re
     Ok(visible(st, owner, viewer)?.iter().any(|e| e.doc.photos.iter().any(|p| p == asset)))
 }
 
-/// Switch the tree and contact details on or off for a group. False if there's no such group.
-pub fn set_shares(st: &Store, owner: &str, group: &str, tree: bool, details: bool) -> Result<bool> {
+/// What a group sees besides the stories ticked for it.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Shares {
+    pub tree: bool,
+    pub details: bool,
+    pub calendar: bool,
+}
+
+/// Switch the tree, contact details and birthday calendar on or off for a group.
+/// False if there's no such group.
+pub fn set_shares(st: &Store, owner: &str, group: &str, sh: Shares) -> Result<bool> {
     let _w = st.lock();
     let mut doc = st.load_groups(owner)?;
     let Some(g) = doc.groups.iter_mut().find(|g| g.id == group) else { return Ok(false) };
-    g.tree = tree;
-    g.details = details;
+    g.tree = sh.tree;
+    g.details = sh.details;
+    g.calendar = sh.calendar;
     st.save_groups(owner, &doc)?;
     Ok(true)
 }
@@ -205,11 +215,19 @@ pub struct Access {
     pub tree: bool,
     /// Contact details (and names), without relationships or faces unless `tree`.
     pub details: bool,
+    /// A birthday calendar to subscribe to (names and birthdays only).
+    pub calendar: bool,
 }
 
 impl Access {
+    /// Whether any of the owner's people pages are open to them.
     pub fn any(self) -> bool {
         self.tree || self.details
+    }
+
+    /// Whether anything besides stories is shared with them.
+    pub fn anything(self) -> bool {
+        self.any() || self.calendar
     }
 }
 
@@ -219,8 +237,39 @@ pub fn access(groups: &[GroupDoc], viewer: Viewer) -> Access {
     for g in groups.iter().filter(|g| mine.contains(g.id.as_str())) {
         a.tree |= g.tree;
         a.details |= g.details;
+        a.calendar |= g.calendar;
     }
     a
+}
+
+/// Who this viewer is in the owner's tree, as the owner set it on one of their
+/// memberships in a group with the calendar on (the first one set wins).
+pub fn calendar_person(groups: &[GroupDoc], viewer: Viewer) -> Option<String> {
+    groups.iter().filter(|g| g.calendar).flat_map(|g| &g.members).find_map(|m| {
+        let me = match viewer {
+            Viewer::User(u) => m.user.as_deref() == Some(u),
+            Viewer::Member(id) => m.id == id && m.user.is_none(),
+        };
+        me.then(|| m.person.clone()).flatten()
+    })
+}
+
+/// Say who a member is in your tree (None: not in it). False if there's no such
+/// member, or the person isn't in `owner`'s tree.
+pub fn set_member_person(st: &Store, owner: &str, group: &str, member: &str, person: Option<&str>) -> Result<bool> {
+    let _w = st.lock();
+    if let Some(p) = person {
+        if !st.load(owner)?.people.contains_key(p) {
+            return Ok(false);
+        }
+    }
+    let mut doc = st.load_groups(owner)?;
+    let Some(m) = doc.groups.iter_mut().find(|g| g.id == group).and_then(|g| g.members.iter_mut().find(|m| m.id == member)) else {
+        return Ok(false);
+    };
+    m.person = person.map(str::to_string);
+    st.save_groups(owner, &doc)?;
+    Ok(true)
 }
 
 pub fn access_to(st: &Store, owner: &str, viewer: Viewer) -> Result<Access> {
@@ -257,7 +306,7 @@ pub fn shared_people(st: &Store, owner: &str, a: Access) -> Result<Vec<PersonVie
     Ok(list)
 }
 
-/// Owners whose tree or contact details this signed-in user may see.
+/// Owners who share their tree, contact details or birthday calendar with this signed-in user.
 pub fn people_shared_with_user(st: &Store, user: &str) -> Result<Vec<(String, Access)>> {
     let mut out = Vec::new();
     for owner in st.owners()? {
@@ -265,7 +314,7 @@ pub fn people_shared_with_user(st: &Store, user: &str) -> Result<Vec<(String, Ac
             continue;
         }
         let a = access_to(st, &owner, Viewer::User(user))?;
-        if a.any() {
+        if a.anything() {
             out.push((owner, a));
         }
     }
@@ -381,23 +430,42 @@ mod tests {
         assert!(shared_people(&st, TIM, Access::default()).unwrap().is_empty());
         assert!(people_shared_with_user(&st, AVERY).unwrap().is_empty());
 
-        assert!(set_shares(&st, TIM, &cousins, true, false).unwrap());
-        assert!(set_shares(&st, TIM, &close, false, true).unwrap());
-        assert!(!set_shares(&st, TIM, "nope", true, true).unwrap());
+        let on = |tree, details, calendar| Shares { tree, details, calendar };
+        assert!(set_shares(&st, TIM, &cousins, on(true, false, false)).unwrap());
+        assert!(set_shares(&st, TIM, &close, on(false, true, false)).unwrap());
+        assert!(!set_shares(&st, TIM, "nope", on(true, true, true)).unwrap());
         let kinds = |a: Access| {
             let list = shared_people(&st, TIM, a).unwrap();
             let p = list.into_iter().find(|p| p.id == kid).unwrap();
             (p.fields.into_iter().map(|f| f.kind).collect::<Vec<_>>(), p.immich_person_id.is_some())
         };
         let tree = access_to(&st, TIM, Viewer::User(AVERY)).unwrap();
-        assert_eq!(tree, Access { tree: true, details: false });
+        assert_eq!(tree, Access { tree: true, details: false, calendar: false });
         assert_eq!(kinds(tree), (vec!["name.given".to_string(), "related".into()], true));
         let details = access_to(&st, TIM, Viewer::Member(&grandma)).unwrap();
-        assert_eq!(details, Access { tree: false, details: true });
+        assert_eq!(details, Access { tree: false, details: true, calendar: false });
         assert_eq!(kinds(details), (vec!["name.given".to_string(), "phone".into()], false), "no faces or relationships without the tree");
-        let both = Access { tree: true, details: true };
+        let both = Access { tree: true, details: true, calendar: false };
         assert_eq!(kinds(both).0, ["name.given", "phone", "related"], "the private email and the private-everywhere birthday stay hidden");
         assert_eq!(people_shared_with_user(&st, AVERY).unwrap(), [(TIM.to_string(), tree)]);
         assert!(people_shared_with_user(&st, TIM).unwrap().is_empty());
+
+        // The calendar alone still counts as shared; and each member can be placed in the tree.
+        set_shares(&st, TIM, &cousins, on(false, false, true)).unwrap();
+        let cal = access_to(&st, TIM, Viewer::User(AVERY)).unwrap();
+        assert!(cal.calendar && !cal.any() && cal.anything());
+        assert!(shared_people(&st, TIM, cal).unwrap().is_empty(), "no people pages with only the calendar");
+        assert_eq!(people_shared_with_user(&st, AVERY).unwrap(), [(TIM.to_string(), cal)]);
+        let groups = list(&st, TIM).unwrap();
+        let avery = groups.iter().find(|g| g.id == cousins).unwrap().members[0].id.clone();
+        assert_eq!(calendar_person(&groups, Viewer::User(AVERY)), None);
+        assert!(set_member_person(&st, TIM, &cousins, &avery, Some(&kid)).unwrap());
+        assert!(!set_member_person(&st, TIM, &cousins, &avery, Some("5555eeee-0000-0000-0000-000000000009")).unwrap(), "not in the tree");
+        assert!(!set_member_person(&st, TIM, &close, &avery, None).unwrap(), "wrong group");
+        let groups = list(&st, TIM).unwrap();
+        assert_eq!(calendar_person(&groups, Viewer::User(AVERY)).as_deref(), Some(kid.as_str()));
+        assert_eq!(calendar_person(&groups, Viewer::Member(&grandma)), None, "Close family has no calendar");
+        set_shares(&st, TIM, &cousins, on(false, false, false)).unwrap();
+        assert_eq!(calendar_person(&list(&st, TIM).unwrap(), Viewer::User(AVERY)), None);
     }
 }

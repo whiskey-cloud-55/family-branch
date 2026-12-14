@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS share_link (
   UNIQUE (immich_user_id, member_id)
 );
 -- Birthday calendars for group members (groups with the calendar switch on).
--- `viewer` is "u:<immich user id>" for a member who signs in, "m:<member id>" for
+-- viewer is u:<immich user id> for a member who signs in, m:<member id> for
 -- a link-only one. Separate from share_link, so giving the calendar URL to a
 -- calendar host never gives away the private link. Only the SHA-256 is stored.
 CREATE TABLE IF NOT EXISTS group_feed (

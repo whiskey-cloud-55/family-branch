@@ -51,8 +51,8 @@ struct Fresh<'a> {
 
 fn page(s: &AppState, a: &db::Account, headers: &HeaderMap, fresh: Option<Fresh>, error: Option<&str>, status: StatusCode) -> Response {
     let owner = &a.immich_user_id;
-    let groups = match groups::list(&s.people, owner) {
-        Ok(g) => g,
+    let (groups, everyone) = match groups::list(&s.people, owner).and_then(|g| Ok((g, people::list_people(&s.people, owner)?))) {
+        Ok(x) => x,
         Err(e) => return failed("loading groups", e),
     };
     let (accounts, links) = {
@@ -81,14 +81,14 @@ fn page(s: &AppState, a: &db::Account, headers: &HeaderMap, fresh: Option<Fresh>
 
     let mut boxes = String::new();
     for g in &groups {
-        boxes.push_str(&group_box(g, &accounts, owner, &links));
+        boxes.push_str(&group_box(g, &accounts, owner, &links, &everyone));
     }
     if groups.is_empty() {
         boxes = pages::no_groups();
     }
     let body = format!(
         r#"<h1>Groups</h1>
-<p class="subtitle">Share with the people in a group, like circles. Each group can see your family tree and contact details if you switch them on, and the stories you tick for it. A story stays yours alone until you tick a group on it.</p>
+<p class="subtitle">Share with the people in a group, like circles. Each group can see your family tree, contact details and birthday calendar if you switch them on, and the stories you tick for it. A story stays yours alone until you tick a group on it.</p>
 {fresh}{err}
 <section class="box" id="new-group"><h2>New group</h2><form method="post" action="/groups" style="max-width:520px"><label>Name<input name="name" maxlength="80" placeholder="Close family" required></label><button type="submit">Make group</button></form></section>
 {boxes}
@@ -98,7 +98,7 @@ fn page(s: &AppState, a: &db::Account, headers: &HeaderMap, fresh: Option<Fresh>
     (status, Html(pages::shell(&account_menu(s, a), "", true, &body))).into_response()
 }
 
-fn group_box(g: &GroupDoc, accounts: &[db::Account], owner: &str, links: &HashMap<String, String>) -> String {
+fn group_box(g: &GroupDoc, accounts: &[db::Account], owner: &str, links: &HashMap<String, String>, everyone: &[people::PersonView]) -> String {
     let gid = esc(&g.id);
     let mut rows = String::new();
     for m in &g.members {
@@ -113,8 +113,27 @@ fn group_box(g: &GroupDoc, accounts: &[db::Account], owner: &str, links: &HashMa
                 format!(r#"<form class="inline" method="post" action="/groups/{gid}/members/{mid}/link"><button type="submit" class="outline">New link</button></form>"#),
             ),
         };
+        // With the calendar on: who they are in your tree, so it names everyone from their side.
+        let who = if g.calendar {
+            let opts: String = everyone
+                .iter()
+                .map(|p| {
+                    format!(
+                        r#"<option value="{id}"{sel}>{n}</option>"#,
+                        id = esc(&p.id),
+                        sel = if m.person.as_deref() == Some(p.id.as_str()) { " selected" } else { "" },
+                        n = esc(&p.display_name),
+                    )
+                })
+                .collect();
+            format!(
+                r#"<form class="inline" method="post" action="/groups/{gid}/members/{mid}/person"><label>In your tree<select name="person" onchange="this.form.submit()"><option value="">Not in my tree</option>{opts}</select></label><noscript><button type="submit">Save</button></noscript></form>"#
+            )
+        } else {
+            String::new()
+        };
         rows.push_str(&format!(
-            r#"<li><span class="grow"><b>{name}</b><br><span class="muted">{kind}</span></span>{link_btn}<form class="inline" method="post" action="/groups/{gid}/members/{mid}/delete"><button type="submit">Remove</button></form></li>"#,
+            r#"<li><span class="grow"><b>{name}</b><br><span class="muted">{kind}</span>{who}</span><div class="mctl">{link_btn}<form class="inline" method="post" action="/groups/{gid}/members/{mid}/delete"><button type="submit">Remove</button></form></div></li>"#,
             name = esc(&m.name),
             kind = esc(&kind),
         ));
@@ -139,9 +158,11 @@ fn group_box(g: &GroupDoc, accounts: &[db::Account], owner: &str, links: &HashMa
         r#"<form method="post" action="/groups/{gid}/shares" class="shares"><p style="margin:0 0 6px"><b>What this group sees</b></p>
 <label class="check"><input type="checkbox" name="tree" value="1"{t}> Family tree <span class="muted">names, relationships and faces of everyone in your tree</span></label>
 <label class="check"><input type="checkbox" name="details" value="1"{d}> Contact details <span class="muted">phone, email, address, birthday and the rest</span></label>
+<label class="check"><input type="checkbox" name="calendar" value="1"{c}> Birthday calendar <span class="muted">Members can subscribe to a calendar of your family's birthdays.</span></label>
 <p class="muted" style="margin:6px 0">Plus any story you tick this group on.</p><button type="submit" class="outline">Save</button></form>"#,
         t = checked(g.tree),
         d = checked(g.details),
+        c = checked(g.calendar),
     );
     format!(
         r#"<section class="box" id="g-{gid}"><div class="box-head"><h2>{name}</h2><span class="muted">{count}</span></div>{shares}{members}
@@ -191,11 +212,11 @@ pub async fn rename(State(s): State<AppState>, headers: HeaderMap, Path(g): Path
     }
 }
 
-/// Turn off the private links of members who are gone.
+/// Turn off the private links (and calendar links) of members who are gone.
 fn drop_links(s: &AppState, owner: &str, members: &[crate::store::MemberDoc]) {
     let c = auth::conn(s);
     for m in members.iter().filter(|m| m.user.is_none()) {
-        if let Err(e) = db::delete_share_link(&c, owner, &m.id) {
+        if let Err(e) = db::delete_share_link(&c, owner, &m.id).and_then(|_| db::delete_group_feed(&c, owner, &format!("m:{}", m.id))) {
             warn!("turning off a share link failed: {e}");
         }
     }
@@ -421,7 +442,7 @@ pub async fn link_view(State(s): State<AppState>, Path(token): Path<String>) -> 
     } else {
         list
     };
-    let family = if access.any() {
+    let family = if access.anything() {
         format!(r#"<section class="box"><h2>The family</h2><p>{}</p></section>"#, share_buttons(&format!("/s/{token}"), access))
     } else {
         String::new()
@@ -472,7 +493,7 @@ impl Visit {
     }
 }
 
-fn visit_user(s: &AppState, headers: &HeaderMap, owner: &str) -> Result<Visit, Response> {
+fn visit_user(s: &AppState, headers: &HeaderMap, owner: &str, need: fn(groups::Access) -> bool) -> Result<Visit, Response> {
     let a = signed_in(s, headers)?;
     if !immich::valid_id(owner) || owner == a.immich_user_id {
         return Err(StatusCode::NOT_FOUND.into_response());
@@ -484,17 +505,17 @@ fn visit_user(s: &AppState, headers: &HeaderMap, owner: &str) -> Result<Visit, R
         Err(e) => return Err(failed("looking up a sharer", e)),
     };
     let access = groups::access_to(&s.people, owner, Viewer::User(&a.immich_user_id)).map_err(|e| failed("checking shared access", e))?;
-    if !access.any() {
+    if !need(access) {
         return Err(StatusCode::NOT_FOUND.into_response());
     }
     Ok(Visit { base: format!("/shared/{owner}"), owner: o, account: Some(a), member: None, access })
 }
 
-fn visit_link(s: &AppState, token: &str) -> Result<Visit, Response> {
+fn visit_link(s: &AppState, token: &str, need: fn(groups::Access) -> bool) -> Result<Visit, Response> {
     let (owner, member) = link_member(s, token)?;
     // Removed from every group since, or nothing shared: nothing to see.
     let access = groups::access_to(&s.people, &owner.immich_user_id, Viewer::Member(&member)).map_err(|e| failed("checking shared access", e))?;
-    if !access.any() {
+    if !need(access) {
         return Err(StatusCode::NOT_FOUND.into_response());
     }
     Ok(Visit { base: format!("/s/{token}"), owner, account: None, member: Some(member), access })
@@ -525,14 +546,13 @@ fn tree_view(s: &AppState, v: Visit, q: TreeQuery) -> Response {
     let by_id: HashMap<String, &people::PersonView> = list.iter().map(|p| (p.id.clone(), p)).collect();
     let gens = q.g.unwrap_or(3).clamp(2, 4);
     let layout = tree::layout(&t, &rels, &tree::pick_generations(&t, gens));
-    let selected = q.p.filter(|p| by_id.contains_key(p)).unwrap_or(root);
     v.page(s, |menu, sh| {
         let view = pages::TreeView {
             tree: &t,
             layout: &layout,
             by_id: &by_id,
             rels: &rels,
-            selected,
+            root,
             gens,
             shared: Some(pages::SharedTree { base: sh.base, from: sh.from }),
             home: None,
@@ -612,56 +632,56 @@ async fn face_inner(s: &AppState, v: &Visit, id: &str) -> Response {
 }
 
 pub async fn shared_tree(State(s): State<AppState>, headers: HeaderMap, Path(owner): Path<String>, Query(q): Query<TreeQuery>) -> Response {
-    match visit_user(&s, &headers, &owner) {
+    match visit_user(&s, &headers, &owner, groups::Access::any) {
         Ok(v) => tree_view(&s, v, q),
         Err(r) => r,
     }
 }
 
 pub async fn shared_people(State(s): State<AppState>, headers: HeaderMap, Path(owner): Path<String>) -> Response {
-    match visit_user(&s, &headers, &owner) {
+    match visit_user(&s, &headers, &owner, groups::Access::any) {
         Ok(v) => people_view(&s, v),
         Err(r) => r,
     }
 }
 
 pub async fn shared_person(State(s): State<AppState>, headers: HeaderMap, Path((owner, id)): Path<(String, String)>) -> Response {
-    match visit_user(&s, &headers, &owner) {
+    match visit_user(&s, &headers, &owner, groups::Access::any) {
         Ok(v) => person_view(&s, v, &id),
         Err(r) => r,
     }
 }
 
 pub async fn shared_face(State(s): State<AppState>, headers: HeaderMap, Path((owner, id)): Path<(String, String)>) -> Response {
-    match visit_user(&s, &headers, &owner) {
+    match visit_user(&s, &headers, &owner, groups::Access::any) {
         Ok(v) => face_view(&s, v, &id).await,
         Err(r) => r,
     }
 }
 
 pub async fn link_tree(State(s): State<AppState>, Path(token): Path<String>, Query(q): Query<TreeQuery>) -> Response {
-    match visit_link(&s, &token) {
+    match visit_link(&s, &token, groups::Access::any) {
         Ok(v) => tree_view(&s, v, q),
         Err(r) => r,
     }
 }
 
 pub async fn link_people(State(s): State<AppState>, Path(token): Path<String>) -> Response {
-    match visit_link(&s, &token) {
+    match visit_link(&s, &token, groups::Access::any) {
         Ok(v) => people_view(&s, v),
         Err(r) => r,
     }
 }
 
 pub async fn link_person(State(s): State<AppState>, Path((token, id)): Path<(String, String)>) -> Response {
-    match visit_link(&s, &token) {
+    match visit_link(&s, &token, groups::Access::any) {
         Ok(v) => person_view(&s, v, &id),
         Err(r) => r,
     }
 }
 
 pub async fn link_face(State(s): State<AppState>, Path((token, id)): Path<(String, String)>) -> Response {
-    match visit_link(&s, &token) {
+    match visit_link(&s, &token, groups::Access::any) {
         Ok(v) => face_view(&s, v, &id).await,
         Err(r) => r,
     }
@@ -673,11 +693,16 @@ fn share_buttons(base: &str, a: groups::Access) -> String {
     if a.tree {
         out.push_str(&format!(r#"<a class="btn small" href="{}/tree">Family tree</a> "#, esc(base)));
     }
-    out.push_str(&format!(
-        r#"<a class="btn small outline" href="{}/people">{}</a>"#,
-        esc(base),
-        if a.details { "People and contact details" } else { "People" }
-    ));
+    if a.any() {
+        out.push_str(&format!(
+            r#"<a class="btn small outline" href="{}/people">{}</a> "#,
+            esc(base),
+            if a.details { "People and contact details" } else { "People" }
+        ));
+    }
+    if a.calendar {
+        out.push_str(&format!(r#"<a class="btn small outline" href="{}/calendar">Birthday calendar</a>"#, esc(base)));
+    }
     out
 }
 
@@ -687,6 +712,8 @@ pub struct SharesForm {
     pub tree: Option<String>,
     #[serde(default)]
     pub details: Option<String>,
+    #[serde(default)]
+    pub calendar: Option<String>,
 }
 
 /// `POST /groups/<group>/shares`: what the group sees besides the stories ticked for it.
@@ -695,9 +722,188 @@ pub async fn set_shares(State(s): State<AppState>, headers: HeaderMap, Path(g): 
         Ok(a) => a,
         Err(r) => return r,
     };
-    match groups::set_shares(&s.people, &a.immich_user_id, &g, f.tree.is_some(), f.details.is_some()) {
+    let sh = groups::Shares { tree: f.tree.is_some(), details: f.details.is_some(), calendar: f.calendar.is_some() };
+    match groups::set_shares(&s.people, &a.immich_user_id, &g, sh) {
         Ok(true) => Redirect::to(&format!("/groups#g-{g}")).into_response(),
         Ok(false) => StatusCode::NOT_FOUND.into_response(),
         Err(e) => failed("changing what a group sees", e),
     }
+}
+
+#[derive(Deserialize)]
+pub struct PersonForm {
+    #[serde(default)]
+    pub person: String,
+}
+
+/// `POST /groups/<group>/members/<member>/person`: who a member is in your tree,
+/// so their birthday calendar names everyone from their side.
+pub async fn set_member_person(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path((g, m)): Path<(String, String)>,
+    Form(f): Form<PersonForm>,
+) -> Response {
+    let a = match signed_in(&s, &headers) {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    let person = Some(f.person.trim()).filter(|p| !p.is_empty());
+    match groups::set_member_person(&s.people, &a.immich_user_id, &g, &m, person) {
+        Ok(true) => Redirect::to(&format!("/groups#g-{g}")).into_response(),
+        Ok(false) => StatusCode::NOT_FOUND.into_response(),
+        Err(e) => failed("placing a group member in the tree", e),
+    }
+}
+
+// ------------------------------------------------------------ group birthday calendars
+
+impl Visit {
+    /// How `group_feed` names this viewer.
+    fn feed_key(&self) -> String {
+        match (&self.account, &self.member) {
+            (Some(a), _) => format!("u:{}", a.immich_user_id),
+            (None, Some(m)) => format!("m:{m}"),
+            (None, None) => String::new(),
+        }
+    }
+}
+
+/// The calendar page for a member: what it is, and a button that makes (or
+/// replaces) their own calendar link, shown once.
+fn calendar_page(s: &AppState, headers: &HeaderMap, v: &Visit, make: bool) -> Response {
+    let owner = &v.owner.immich_user_id;
+    let key = v.feed_key();
+    let c = auth::conn(s);
+    let made = if make {
+        match db::create_group_feed(&c, owner, &key) {
+            Ok(t) => Some(t),
+            Err(e) => return failed("making a group calendar link", e),
+        }
+    } else {
+        None
+    };
+    let existing = match db::group_feed_made(&c, owner, &key) {
+        Ok(x) => x,
+        Err(e) => return failed("looking up a group calendar link", e),
+    };
+    drop(c);
+    let fresh = match &made {
+        Some(token) => {
+            let https = format!("{}/birthdays/{token}.ics", base_url(s, headers));
+            let webcal = https.replacen("https://", "webcal://", 1).replacen("http://", "webcal://", 1);
+            format!(
+                r#"<section class="box" style="border:2px solid #2F6FB0"><h2>Your calendar link</h2>
+<p>Copy it now: for safety it's only shown once. Making a new one later turns this one off.</p>
+<label>Link<input readonly value="{https}" onclick="this.select()"></label>
+<p><a class="btn" href="{webcal}">Add to Apple Calendar</a></p>
+<p class="muted">Google Calendar: Other calendars → From URL, paste the link. Outlook: Add calendar → Subscribe from web.</p></section>"#,
+                https = esc(&https),
+                webcal = esc(&webcal),
+            )
+        }
+        None => String::new(),
+    };
+    let status = match (&made, &existing) {
+        (Some(_), _) => String::new(),
+        (None, Some(when)) => format!(r#"<p class="muted">You made a calendar link on {} UTC. Lost it? Make a new one: the old one stops working.</p>"#, esc(when.get(..16).unwrap_or(when))),
+        (None, None) => String::new(),
+    };
+    let action = format!("{}/calendar", v.base);
+    let label = if existing.is_some() && made.is_none() { "Make a new calendar link" } else { "Make my calendar link" };
+    let back = if v.member.is_some() { format!(r#"<p style="margin:0"><a href="{}">← Back</a></p>"#, esc(&v.base)) } else { r#"<p style="margin:0"><a href="/shared">← Shared</a></p>"#.to_string() };
+    let r = v.page(s, |menu, sh| {
+        let body = format!(
+            r#"{back}<h1>{from}’s family birthdays</h1>
+<p class="subtitle">Subscribe in your calendar app and everyone’s birthdays show up there, kept up to date. {from} can say who you are in the family, and then each one says how they’re related to you.</p>
+{fresh}
+<section class="box">{status}<form method="post" action="{action}"><button type="submit">{label}</button></form>
+<p class="muted">What's in it: names and birthdays of living people, nothing else. Anyone with the link can see them, so keep it to yourself. The calendar app has to reach this server: on a Tailscale-only server, that works for Apple Calendar on a device in the tailnet, but not for Google Calendar or a calendar synced through iCloud.</p></section>"#,
+            from = esc(sh.from),
+            action = esc(&action),
+        );
+        match menu {
+            Some(m) => pages::shell(m, "shared", true, &body),
+            None => pages::bare(&body),
+        }
+    });
+    // A fresh link is on the page: keep it out of caches either way.
+    if made.is_some() { secret_headers(r) } else { r }
+}
+
+fn need_calendar(a: groups::Access) -> bool {
+    a.calendar
+}
+
+pub async fn shared_calendar(State(s): State<AppState>, headers: HeaderMap, Path(owner): Path<String>) -> Response {
+    match visit_user(&s, &headers, &owner, need_calendar) {
+        Ok(v) => calendar_page(&s, &headers, &v, false),
+        Err(r) => r,
+    }
+}
+
+pub async fn shared_calendar_make(State(s): State<AppState>, headers: HeaderMap, Path(owner): Path<String>) -> Response {
+    match visit_user(&s, &headers, &owner, need_calendar) {
+        Ok(v) => calendar_page(&s, &headers, &v, true),
+        Err(r) => r,
+    }
+}
+
+pub async fn link_calendar(State(s): State<AppState>, headers: HeaderMap, Path(token): Path<String>) -> Response {
+    match visit_link(&s, &token, need_calendar) {
+        Ok(v) => calendar_page(&s, &headers, &v, false),
+        Err(r) => r,
+    }
+}
+
+pub async fn link_calendar_make(State(s): State<AppState>, headers: HeaderMap, Path(token): Path<String>) -> Response {
+    match visit_link(&s, &token, need_calendar) {
+        Ok(v) => calendar_page(&s, &headers, &v, true),
+        Err(r) => r,
+    }
+}
+
+/// `GET /birthdays/<token>.ics`: a group member's birthday calendar. No session;
+/// the link is the key. It stops working as soon as they're no longer in a group
+/// with the calendar on. Birthdays marked private are left out (`calendar::birthdays`).
+pub async fn group_feed(State(s): State<AppState>, Path(file): Path<String>) -> Response {
+    let Some(token) = file.strip_suffix(".ics") else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let found = db::group_feed(&auth::conn(&s), token);
+    let (owner, key) = match found {
+        Ok(Some(x)) => x,
+        Ok(None) => return StatusCode::NOT_FOUND.into_response(),
+        Err(e) => return failed("looking up a group calendar link", e),
+    };
+    let viewer = match key.split_once(':') {
+        Some(("u", id)) => Viewer::User(id),
+        Some(("m", id)) => Viewer::Member(id),
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+    let o = &owner.immich_user_id;
+    let loaded = groups::list(&s.people, o).and_then(|g| Ok((g, people::list_people(&s.people, o)?, people::relationships(&s.people, o)?)));
+    let (gs, everyone, rels) = match loaded {
+        Ok(x) => x,
+        Err(e) => return failed("loading a group calendar", e),
+    };
+    if !groups::access(&gs, viewer).calendar {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    // Named from their side if the owner placed them in the tree; otherwise plain names.
+    let relations = match groups::calendar_person(&gs, viewer).filter(|p| everyone.iter().any(|x| &x.id == p)) {
+        Some(p) => crate::calendar::relations_from(&p, &everyone, &rels),
+        None => HashMap::new(),
+    };
+    let name = format!("{}’s family birthdays", owner.name);
+    let body = crate::calendar::ics(&name, &crate::calendar::birthdays(&everyone, &relations), &crate::calendar::stamp_now());
+    (
+        [
+            (header::CONTENT_TYPE, "text/calendar; charset=utf-8"),
+            (header::CACHE_CONTROL, "private, max-age=3600"),
+            (header::CONTENT_DISPOSITION, "inline; filename=\"birthdays.ics\""),
+        ],
+        body,
+    )
+        .into_response()
 }

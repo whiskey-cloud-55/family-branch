@@ -79,7 +79,7 @@ pub struct Search {
 
 #[derive(Deserialize, Default)]
 pub struct TreeQuery {
-    /// Selected person.
+    /// Who the tree is centred on (default: you).
     pub p: Option<String>,
     /// Generations to show: 2, 3 or 4.
     pub g: Option<usize>,
@@ -451,8 +451,9 @@ pub(crate) fn user_key(s: &AppState, a: &db::Account) -> Option<String> {
     }
 }
 
-/// Home: the signed-in person's family tree, rooted at them (`?p=` selects
-/// someone, `?g=` sets the generations), then "Around you": their closest
+/// Home: the signed-in person's family tree, rooted at them (`?p=` centres it on
+/// someone else, `?g=` sets the generations); each card opens that person's page.
+/// Then "Around you": their closest
 /// family, recent stories, faces to review and birthdays coming up.
 pub async fn home(State(s): State<AppState>, headers: HeaderMap, Query(q): Query<TreeQuery>) -> Response {
     let a = match signed_in(&s, &headers) {
@@ -505,13 +506,14 @@ pub async fn home(State(s): State<AppState>, headers: HeaderMap, Query(q): Query
         upcoming: pages::upcoming_birthdays(&list, (y, m, d), 60),
     };
 
-    let ids: Vec<String> = list.iter().map(|p| p.id.clone()).collect();
-    let t = tree::build(&me_id, &ids, &rels);
+    // Rooted at you, or at whoever `?p=` names (someone else's id falls back to you).
     let by_id: HashMap<String, &people::PersonView> = list.iter().map(|p| (p.id.clone(), p)).collect();
+    let root = q.p.filter(|p| by_id.contains_key(p)).unwrap_or_else(|| me_id.clone());
+    let ids: Vec<String> = list.iter().map(|p| p.id.clone()).collect();
+    let t = tree::build(&root, &ids, &rels);
     let gens = q.g.unwrap_or(3).clamp(2, 4);
     let layout = tree::layout(&t, &rels, &tree::pick_generations(&t, gens));
-    let selected = q.p.filter(|p| by_id.contains_key(p)).unwrap_or_else(|| me_id.clone());
-    let view = pages::TreeView { tree: &t, layout: &layout, by_id: &by_id, rels: &rels, selected, gens, shared: None, home: Some(&around) };
+    let view = pages::TreeView { tree: &t, layout: &layout, by_id: &by_id, rels: &rels, root, gens, shared: None, home: Some(&around) };
     Html(pages::tree_page(&account_menu(&s, &a), &view)).into_response()
 }
 
@@ -1329,7 +1331,7 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         send(&env, form("/journal", &env.tim, &format!("person={me}&date=2026-07-04&title=My+day"))).await;
         send(&env, form("/journal", &env.tim, &format!("person={avery}&date=2026-07-05&title=Her+day"))).await;
         let body = text(send(&env, page("/", Some(&env.tim))).await).await;
-        assert!(body.contains("<h2>Tim</h2>") && body.contains("Around you"));
+        assert!(body.contains(&format!(r#"<a class="tcard root" href="/people/{me}""#)) && body.contains("Around you"));
         // Immediate family with how they relate to you; only your own stories.
         assert!(body.contains("Avery Example") && body.contains("Child · Born 2019"));
         assert!(body.contains("My day") && !body.contains("Her day"));
@@ -1338,7 +1340,7 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         let r = send(&env, form(&format!("/people/{avery}/me"), &env.tim, "")).await;
         assert_eq!(r.status(), StatusCode::SEE_OTHER);
         let body = text(send(&env, page("/", Some(&env.tim))).await).await;
-        assert!(body.contains("<h2>Avery Example</h2>"), "the tree centres on her");
+        assert!(body.contains(&format!(r#"<a class="tcard root" href="/people/{avery}""#)), "the tree centres on her");
         assert!(body.contains("Parent") && body.contains("Her day") && !body.contains("My day"));
     }
 
@@ -1538,27 +1540,32 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
     }
 
     #[tokio::test]
-    async fn tree_page_selects_people_and_switches_generations() {
+    async fn tree_cards_open_people_and_p_recentres_the_tree() {
         let env = setup("treepage");
         send(&env, upload(&env.tim, CARD)).await;
         let me = me_id(&env);
         let avery = person_id(&env, TIM, "Avery Example");
         send(&env, form(&format!("/people/{avery}/relationships"), &env.tim, &format!("relation=child&other={me}"))).await;
-        // Default: you are selected; the panel lists your child.
+        // Default: centred on you; every card opens that person's page; no side panel.
         let body = text(send(&env, page("/", Some(&env.tim))).await).await;
-        assert!(body.contains(r#"aria-label="Selected person""#) && body.contains("<h2>Tim</h2>"));
-        assert!(body.contains("Children") && body.contains(&format!(r#"href="/?p={avery}&amp;g=3""#)));
-        // Select Avery: shows her dates and her parent.
+        assert!(body.contains(&format!(r#"<a class="tcard root" href="/people/{me}""#)));
+        assert!(body.contains(&format!(r#"<a class="tcard" href="/people/{avery}""#)));
+        assert!(!body.contains("Selected person") && !body.contains(">Selected<") && !body.contains("centred on"));
+        // ?p= centres the tree on Avery, with labels from her side.
         let body = text(send(&env, page(&format!("/?p={avery}&g=2"), Some(&env.tim))).await).await;
-        assert!(body.contains("<h2>Avery Example</h2>") && body.contains("Born 2019") && body.contains("Parents"));
+        assert!(body.contains(&format!(r#"<a class="tcard root" href="/people/{avery}""#)) && body.contains("centred on Avery Example"));
+        assert!(body.contains("<b>Tim</b><span>Parent</span>") && body.contains("Born 2019"));
         assert!(body.contains(r#"class="on" aria-current="true">2 generations"#));
+        // Each person page links back to the tree centred on them.
+        let body = text(send(&env, page(&format!("/people/{avery}"), Some(&env.tim))).await).await;
+        assert!(body.contains(&format!(r#"href="/?p={avery}">Show in tree</a>"#)));
         // Old /tree links land on Home, keeping the selection.
         let r = send(&env, page(&format!("/tree?p={avery}&g=2"), Some(&env.tim))).await;
         assert_eq!(location(&r), format!("/?p={avery}&g=2"));
         assert_eq!(location(&send(&env, page("/tree", Some(&env.tim))).await), "/");
         // Someone else's id falls back to you.
         let body = text(send(&env, page("/?p=999999&g=9", Some(&env.tim))).await).await;
-        assert!(body.contains("<h2>Tim</h2>") && body.contains(r#"class="on" aria-current="true">4 generations"#));
+        assert!(body.contains(&format!(r#"<a class="tcard root" href="/people/{me}""#)) && body.contains(r#"class="on" aria-current="true">4 generations"#));
     }
 
     #[tokio::test]
@@ -1823,6 +1830,7 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         assert!(body.contains("Tim’s family tree") && body.contains("Kid Example") && body.contains(&format!("/shared/{TIM}/faces/{kid}")));
         assert!(!body.contains("aaaa-1111"), "Immich ids stay hidden");
         assert!(!body.contains("relatives/new"), "read-only");
+        assert!(body.contains(r#"<div class="tcard"#) && !body.contains(&format!("/people/{kid}")), "plain cards, no person links");
         let person = format!("/shared/{TIM}/people/{kid}");
         let body = text(send(&env, page(&person, Some(&env.other))).await).await;
         assert!(body.contains("Kid Example is the <strong>child</strong>") && !body.contains("555 010") && !body.contains("kid@example.com"));
@@ -1848,5 +1856,72 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         assert!(body.contains("+1 555 010 0003") && !body.contains("kid@example.com") && !body.contains("Relationships") && !body.contains("Sign out"));
         assert_eq!(send(&env, page(&format!("/s/{token}/faces/{kid}"), None)).await.status(), StatusCode::NOT_FOUND);
         assert_eq!(send(&env, page(&format!("/s/{}/people", "0".repeat(64)), None)).await.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn groups_can_subscribe_to_birthdays_named_from_their_side() {
+        let env = setup("group-cal");
+        let st = &env.state.people;
+        let me = me_id(&env);
+        people::add_field(st, TIM, &me, "birthday", "", "1980-05-06").unwrap();
+        let kid = people::add_person(st, TIM, "Kid Example").unwrap().unwrap();
+        people::add_relationship(st, TIM, &kid, people::Relation::ChildOf, &me).unwrap();
+        people::add_field(st, TIM, &kid, "birthday", "", "2019-04-01").unwrap();
+        let sam = people::add_person(st, TIM, "Sam Example").unwrap().unwrap();
+        let secret = people::add_field(st, TIM, &sam, "birthday", "", "1990-06-02").unwrap().unwrap();
+        people::set_field_private(st, TIM, &sam, secret, true).unwrap();
+
+        send(&env, form("/groups", &env.tim, "name=Family")).await;
+        let g = crate::groups::list(st, TIM).unwrap()[0].id.clone();
+        send(&env, form(&format!("/groups/{g}/members"), &env.tim, &format!("user={OTHER}"))).await;
+        let body = text(send(&env, form(&format!("/groups/{g}/members"), &env.tim, "name=Grandma")).await).await;
+        let at = body.find("/s/").unwrap() + 3;
+        let token = body[at..at + 64].to_string();
+        let grandma = crate::groups::list(st, TIM).unwrap()[0].members[1].id.clone();
+        let feed_token = |body: &str| {
+            let at = body.find("/birthdays/").expect("a calendar link is shown") + "/birthdays/".len();
+            body[at..at + 64].to_string()
+        };
+
+        // Off by default.
+        assert_eq!(send(&env, page(&format!("/s/{token}/calendar"), None)).await.status(), StatusCode::NOT_FOUND);
+        assert_eq!(send(&env, page(&format!("/shared/{TIM}/calendar"), Some(&env.other))).await.status(), StatusCode::NOT_FOUND);
+        let body = text(send(&env, page("/groups", Some(&env.tim))).await).await;
+        assert!(body.contains("Birthday calendar") && !body.contains("In your tree"));
+
+        // On, and Grandma placed in the tree as the child (an odd pick, but it shows the side).
+        send(&env, form(&format!("/groups/{g}/shares"), &env.tim, "calendar=1")).await;
+        assert!(text(send(&env, page("/groups", Some(&env.tim))).await).await.contains("In your tree"));
+        let r = send(&env, form(&format!("/groups/{g}/members/{grandma}/person"), &env.tim, &format!("person={kid}"))).await;
+        assert_eq!(location(&r), format!("/groups#g-{g}"));
+        assert_eq!(send(&env, form(&format!("/groups/{g}/members/{grandma}/person"), &env.other, &format!("person={kid}"))).await.status(), StatusCode::NOT_FOUND);
+
+        // Her link page offers the calendar only; no people pages with just the calendar.
+        let body = text(send(&env, page(&format!("/s/{token}"), None)).await).await;
+        assert!(body.contains(&format!("/s/{token}/calendar")) && !body.contains(&format!("/s/{token}/people")));
+        assert_eq!(send(&env, page(&format!("/s/{token}/people"), None)).await.status(), StatusCode::NOT_FOUND);
+        let r = send(&env, form(&format!("/s/{token}/calendar"), "", "")).await;
+        assert_eq!(r.headers()[header::CACHE_CONTROL], "no-store");
+        let gcal = feed_token(&text(r).await);
+        assert_ne!(gcal, token, "the calendar has its own secret");
+        let r = send(&env, page(&format!("/birthdays/{gcal}.ics"), None)).await;
+        assert_eq!(r.headers()[header::CONTENT_TYPE], "text/calendar; charset=utf-8");
+        let ics = text(r).await;
+        assert!(ics.contains("Tim's birthday (your parent)") && ics.contains("SUMMARY:Your birthday"), "{ics}");
+        assert!(!ics.contains("Sam Example"), "private birthdays stay out");
+        assert_eq!(send(&env, page(&format!("/birthdays/{token}.ics"), None)).await.status(), StatusCode::NOT_FOUND, "the private link is not a calendar");
+
+        // The other account, not placed in the tree: plain names.
+        let body = text(send(&env, page("/shared", Some(&env.other))).await).await;
+        assert!(body.contains(&format!("/shared/{TIM}/calendar")));
+        let ocal = feed_token(&text(send(&env, form(&format!("/shared/{TIM}/calendar"), &env.other, "")).await).await);
+        let ics = text(send(&env, page(&format!("/birthdays/{ocal}.ics"), None)).await).await;
+        assert!(ics.contains("SUMMARY:Tim's birthday") && ics.contains("SUMMARY:Kid Example's birthday") && !ics.contains("(your"));
+        assert!(text(send(&env, page(&format!("/shared/{TIM}/calendar"), Some(&env.other))).await).await.contains("You made a calendar link"));
+
+        // Switched off: both calendars stop.
+        send(&env, form(&format!("/groups/{g}/shares"), &env.tim, "")).await;
+        assert_eq!(send(&env, page(&format!("/birthdays/{gcal}.ics"), None)).await.status(), StatusCode::NOT_FOUND);
+        assert_eq!(send(&env, page(&format!("/birthdays/{ocal}.ics"), None)).await.status(), StatusCode::NOT_FOUND);
     }
 }
