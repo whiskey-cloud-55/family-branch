@@ -7,6 +7,7 @@ A throwaway Immich on the dev machine for plugin and API testing, pinned to **v3
 
 ## Start
 
+    cd dev/immich
     docker compose up -d
 
 Open http://localhost:2283 and create the admin account. Then upload a few hundred photos of people you know so face recognition has something to cluster.
