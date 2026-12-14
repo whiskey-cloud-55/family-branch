@@ -119,7 +119,7 @@ input,select,textarea{padding:12px 14px}
 header.top{gap:12px;padding:10px 16px;min-height:0}
 .brand{font-size:18px}.spacer{flex:1 1 0}
 form.search{order:5;flex:1 0 100%}form.search input{width:100%;height:44px}
-nav.main{position:fixed;left:0;right:0;bottom:0;z-index:20;display:grid;grid-template-columns:repeat(3,1fr);gap:0;padding:6px 8px calc(6px + env(safe-area-inset-bottom));background:#FAF9F5;border-top:1px solid #DDE4DD}
+nav.main{position:fixed;left:0;right:0;bottom:0;z-index:20;display:grid;grid-template-columns:repeat(2,1fr);gap:0;padding:6px 8px calc(6px + env(safe-area-inset-bottom));background:#FAF9F5;border-top:1px solid #DDE4DD}
 nav.main a[href="/people"]{display:none}nav.main a{text-align:center;padding:12px 0;border-radius:14px;font-size:15px}
 .menu{min-width:0;width:min(280px,calc(100vw - 32px))}.menu a,.menu button{padding:12px 16px}
 form.inline button{min-height:44px;white-space:nowrap}.btn.small{min-height:44px}
@@ -162,7 +162,7 @@ pub struct AccountMenu<'a> {
     pub face: Option<String>,
 }
 
-/// The top bar. `active`: "home", "tree", "people", "shared" or "" (none).
+/// The top bar. `active`: "home" (your tree), "people", "shared" or "" (none).
 /// Journals live on each person's page; "Shared" is what others share with you.
 fn top(menu: Option<&AccountMenu>, active: &str) -> String {
     let brand = format!(r#"<a class="brand" href="/">{LOGO}<span>Family Branch</span></a>"#);
@@ -177,7 +177,7 @@ fn top(menu: Option<&AccountMenu>, active: &str) -> String {
     let status = if m.connected { "Connected to Immich" } else { "Not connected to Immich" };
     format!(
         r#"<header class="top">{brand}
-<nav class="main"><a href="/"{home}>Home</a><a href="/tree"{tree}>Tree</a><a href="/people"{people}>People</a><a href="/shared"{shared}>Shared</a></nav>
+<nav class="main"><a href="/"{home}>Home</a><a href="/people"{people}>People</a><a href="/shared"{shared}>Shared</a></nav>
 <span class="spacer"></span>
 <form class="search" method="get" action="/people" role="search"><input type="search" name="q" aria-label="Search people" placeholder="Search people"></form>
 <details class="account"><summary aria-label="Account menu for {name}" title="{name}">{avatar}</summary>
@@ -191,7 +191,6 @@ fn top(menu: Option<&AccountMenu>, active: &str) -> String {
 <a href="/disconnect">Disconnect from Immich…</a>
 </div></details></header>{script}"#,
         home = on("home"),
-        tree = on("tree"),
         people = on("people"),
         shared = on("shared"),
         name = esc(&m.account.name),
@@ -305,11 +304,25 @@ fn tint(id: &str) -> &'static str {
 
 /// A round face: the linked Immich thumbnail, or initials.
 fn face(person: &PersonView, class: &str) -> String {
-    match &person.immich_person_id {
-        Some(iid) => format!(
-            r#"<img class="{class}" src="/immich/people/{iid}/thumbnail" alt="" loading="lazy">"#,
+    face_in(person, class, None)
+}
+
+/// Where a linked face's picture comes from: the owner's own proxy, or the
+/// shared tree's (keyed by person, so a visitor never sees Immich ids).
+fn face_src(p: &PersonView, sh: Option<&SharedTree>) -> Option<String> {
+    let iid = p.immich_person_id.as_deref()?;
+    Some(match sh {
+        Some(sh) => format!("{}/faces/{}", sh.base, p.id),
+        None => format!("/immich/people/{iid}/thumbnail"),
+    })
+}
+
+fn face_in(person: &PersonView, class: &str, sh: Option<&SharedTree>) -> String {
+    match face_src(person, sh) {
+        Some(src) => format!(
+            r#"<img class="{class}" src="{src}" alt="" loading="lazy">"#,
             class = class,
-            iid = esc(iid),
+            src = esc(&src),
         ),
         None => format!(
             r#"<span class="{class} {tint}" aria-hidden="true">{}</span>"#,
@@ -345,9 +358,9 @@ fn birthday_soon(p: &PersonView, today: (i64, u32, u32)) -> Option<String> {
     (tree::days_until(today, (m, d)) <= 60).then(|| format!("{} {d}", tree::month_name(m)))
 }
 
-fn tree_card(p: &PersonView, relation: &str, href: &str, selected: bool, style: &str) -> String {
-    let av = match &p.immich_person_id {
-        Some(iid) => format!(r#"<img class="av" src="/immich/people/{}/thumbnail" alt="" loading="lazy">"#, esc(iid)),
+fn tree_card(p: &PersonView, relation: &str, href: &str, selected: bool, style: &str, sh: Option<&SharedTree>) -> String {
+    let av = match face_src(p, sh) {
+        Some(src) => format!(r#"<img class="av" src="{}" alt="" loading="lazy">"#, esc(&src)),
         None => format!(r#"<span class="av {}">{}</span>"#, tint(&p.id), esc(&initials(&p.display_name))),
     };
     let sub = lifespan(p).unwrap_or_else(|| relation.to_string());
@@ -361,11 +374,19 @@ fn tree_card(p: &PersonView, relation: &str, href: &str, selected: bool, style: 
     )
 }
 
-fn name_chips(ids: &[String], by_id: &HashMap<String, &PersonView>, gens: usize) -> String {
+fn name_chips(ids: &[String], by_id: &HashMap<String, &PersonView>, gens: usize, tree_href: &str) -> String {
     ids.iter()
         .filter_map(|id| by_id.get(id))
-        .map(|p| format!(r#"<a class="chip" href="/tree?p={}&amp;g={gens}">{}</a>"#, esc(&p.id), esc(&p.display_name)))
+        .map(|p| format!(r#"<a class="chip" href="{}?p={}&amp;g={gens}">{}</a>"#, esc(tree_href), esc(&p.id), esc(&p.display_name)))
         .collect()
+}
+
+/// Someone else's tree, opened from Shared or a private link.
+pub struct SharedTree<'a> {
+    /// Where its pages live: "/shared/<owner>" for a signed-in member, "/s/<token>" for a link.
+    pub base: &'a str,
+    /// The sharer's name.
+    pub from: &'a str,
 }
 
 pub struct TreeView<'a> {
@@ -376,6 +397,10 @@ pub struct TreeView<'a> {
     pub selected: String,
     /// Generations asked for (2, 3 or 4).
     pub gens: usize,
+    /// Set when a family member is looking at someone else's tree.
+    pub shared: Option<SharedTree<'a>>,
+    /// Set on Home (the signed-in person's own tree): "Around you" goes below the tree.
+    pub home: Option<&'a HomeView<'a>>,
 }
 
 /// Which colour an empty state's icon sits on.
@@ -544,9 +569,9 @@ const ICON_TREE: &str = r##"<svg viewBox="0 0 24 24" width="24" height="24" fill
 const ICON_PERSON: &str = r##"<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#1F4F85" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-3.9 3.1-6.5 7-6.5s7 2.6 7 6.5"/></svg>"##;
 const ICON_BOOK: &str = r##"<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#8A3E0C" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4z"/><path d="M9 9h6M9 13h6"/></svg>"##;
 
-/// Home: centred on `me`: who they are, their immediate family and recent stories, then faces to
-/// review and birthdays coming up. A brand-new tree also gets the intro and "Three ways in".
-pub fn home_page(menu: &AccountMenu, v: &HomeView) -> String {
+/// "Around you", below the tree on Home: the signed-in person's immediate family and recent
+/// stories, then faces to review and birthdays coming up.
+fn around_you(v: &HomeView) -> String {
     const SHOWN: usize = 5;
     let me = v.me;
     let mid = esc(&me.id);
@@ -567,7 +592,7 @@ pub fn home_page(menu: &AccountMenu, v: &HomeView) -> String {
         ));
     }
     if v.family.len() > HOME_FAMILY {
-        family.push_str(&format!(r#"<p class="muted"><a href="/tree">{} more in the tree</a></p>"#, v.family.len() - HOME_FAMILY));
+        family.push_str(&format!(r##"<p class="muted"><a href="#tree">{} more in the tree</a></p>"##, v.family.len() - HOME_FAMILY));
     }
     if family.is_empty() {
         family = if v.others {
@@ -654,37 +679,8 @@ pub fn home_page(menu: &AccountMenu, v: &HomeView) -> String {
         coming.push_str(&empty(true, Tone::Orange, "No birthdays in the next 60 days", "Add a birthday on a person's page and it shows up here.", ""));
     }
 
-    // A brand-new tree: say what this is and where to go.
-    let new_tree = v.family.is_empty() && v.recent.is_empty();
-    let lead = if new_tree {
-        r#"<p class="lead">Bring in your contacts, match them to the faces Immich already knows, and watch the family tree build itself. Every person gets a page with their photos, their stories and how they connect.</p>"#
-    } else {
-        ""
-    };
-    let ways = if new_tree {
-        format!(
-            r#"<h2 style="font-size:32px;letter-spacing:-.01em;margin:40px 0 24px">Three ways in</h2>
-<div class="ways">
-<div class="way"><span class="ico" style="background:#E1EEE6">{ic_tree}</span><h3>The family tree</h3><p>See every generation at a glance. Add a parent, partner or child and the tree redraws itself.</p><a class="go" href="/tree" style="color:#1F5C42">Open the tree</a></div>
-<div class="way"><span class="ico" style="background:#DCE9F7">{ic_person}</span><h3>People and photos</h3><p>Contacts and faces meet on one page per person, with their photos pulled straight from Immich.</p><a class="go" href="/people" style="color:#1F4F85">Meet the family</a></div>
-<div class="way"><span class="ico" style="background:#FBE3D2">{ic_book}</span><h3>The family journal</h3><p>Write down the stories. Tag the people in them, and each entry shows up on their page.</p><a class="go" href="/journal" style="color:#8A3E0C">Read the journal</a></div>
-</div>"#,
-            ic_tree = ICON_TREE,
-            ic_person = ICON_PERSON,
-            ic_book = ICON_BOOK,
-        )
-    } else {
-        String::new()
-    };
-
     format!(
-        r#"{head}{top}<main>
-<section class="me"><div class="me-face">{face}</div><div class="who">
-<span class="eyebrow">You</span>
-<h1>{name}</h1>{sub}{lead}
-<div class="ctas"><a class="btn" href="/people/{mid}">Open my profile</a><a class="btn outline" href="/tree">Family tree</a><a class="btn orange" href="{new_story}">New story</a></div>
-</div></section>
-{ways}
+        r#"<section class="around" aria-labelledby="around"><h2 id="around" style="margin:40px 0 0">Around you</h2>
 <div class="home-cols">
 <section class="box"><div class="box-head"><h2>Your family</h2><span class="chip" style="margin:0">Closest relatives</span></div>{family}</section>
 <section class="box"><div class="box-head"><h2>Recent stories</h2><span class="chip" style="margin:0;background:#FBE3D2;color:#8A3E0C">About you</span></div>{stories}</section>
@@ -692,14 +688,7 @@ pub fn home_page(menu: &AccountMenu, v: &HomeView) -> String {
 <div class="home-cols">
 <section class="box"><div class="box-head"><h2>Faces to review</h2><span class="chip blue" style="margin:0">From Immich</span></div>{faces}</section>
 <section class="box"><div class="box-head"><h2>Coming up</h2><span class="chip" style="margin:0">Next 60 days</span></div>{coming}</section>
-</div>
-{foot}"#,
-        head = HEAD,
-        top = top(Some(menu), "home"),
-        face = face(me, "face me-photo"),
-        name = esc(&me.display_name),
-        sub = lifespan(me).map(|l| format!(r#"<p class="subtitle" style="margin:0">{}</p>"#, esc(&l))).unwrap_or_default(),
-        foot = FOOT,
+</div></section>"#
     )
 }
 
@@ -758,7 +747,7 @@ pub fn add_relative_page(menu: &AccountMenu, v: &RelativeView) -> String {
         .as_ref()
         .map(|t| {
             format!(
-                r#"<p class="notice" role="status">{} Add another below, or <a href="/people/{aid}">go back to {aname}</a> or <a href="/tree?p={aid}">see the tree</a>.</p>"#,
+                r#"<p class="notice" role="status">{} Add another below, or <a href="/people/{aid}">go back to {aname}</a> or <a href="/?p={aid}">see the tree</a>.</p>"#,
                 esc(t)
             )
         })
@@ -1096,7 +1085,7 @@ pub fn import_done(menu: &AccountMenu, v: &ImportDone) -> String {
 <h2 style="margin-top:32px">What next</h2>
 <div class="ways">
 <div class="way"><span class="ico" style="background:#DCE9F7">{ic_person}</span><h3>Match faces</h3><p>Link each person to their face in Immich so their photos show up.</p><a class="go" href="/" style="color:#1F4F85">See faces to review</a></div>
-<div class="way"><span class="ico" style="background:#E1EEE6">{ic_tree}</span><h3>Connect them</h3><p>Say how people are related to you and the tree draws itself.</p><a class="go" href="/tree" style="color:#1F5C42">Open the tree</a></div>
+<div class="way"><span class="ico" style="background:#E1EEE6">{ic_tree}</span><h3>Connect them</h3><p>Say how people are related to you and the tree draws itself.</p><a class="go" href="/" style="color:#1F5C42">Open the tree</a></div>
 <div class="way"><span class="ico" style="background:#FBE3D2">{ic_book}</span><h3>Import more</h3><p>Have another file? Add it the same way.</p><a class="go" href="/people/import" style="color:#8A3E0C">Import contacts</a></div>
 </div>
 {foot}"#,
@@ -1112,15 +1101,37 @@ pub fn import_done(menu: &AccountMenu, v: &ImportDone) -> String {
     )
 }
 
-/// The family tree page, with a panel for the selected person.
+/// Home: the signed-in person's family tree with a panel for the selected person,
+/// then "Around you" (`v.home`).
 pub fn tree_page(menu: &AccountMenu, v: &TreeView) -> String {
+    tree_inner(Some(menu), v)
+}
+
+/// Someone else's tree (`v.shared` set): read-only, with links inside the share.
+/// `menu` is None for a visitor with a private link.
+pub fn shared_tree_page(menu: Option<&AccountMenu>, v: &TreeView) -> String {
+    tree_inner(menu, v)
+}
+
+fn tree_inner(menu: Option<&AccountMenu>, v: &TreeView) -> String {
+    let sh = v.shared.as_ref();
+    // Your own tree is Home ("/"); a shared one lives under its share.
+    let tree_href = sh.map(|s| format!("{}/tree", s.base)).unwrap_or_else(|| "/".into());
+    let person_href = |id: &str| match sh {
+        Some(s) => format!("{}/people/{id}", s.base),
+        None => format!("/people/{id}"),
+    };
     let today = tree::today();
     let relation_of: HashMap<&str, &str> = v
         .tree
         .rows
         .iter()
         .flat_map(|(_, r)| r)
-        .map(|n| (n.person_id.as_str(), n.relation.as_str()))
+        .map(|n| match (sh, n.relation.as_str()) {
+            // Labels are relative to the tree's owner; in a shared tree that isn't "You".
+            (Some(s), "You") => (n.person_id.as_str(), s.from),
+            (_, r) => (n.person_id.as_str(), r),
+        })
         .collect();
     let mut canvas = String::new();
     for l in &v.layout.lines {
@@ -1131,9 +1142,9 @@ pub fn tree_page(menu: &AccountMenu, v: &TreeView) -> String {
     }
     for c in &v.layout.cards {
         let Some(p) = v.by_id.get(&c.person_id) else { continue };
-        let href = format!("/tree?p={}&g={}", p.id, v.gens);
+        let href = format!("{tree_href}?p={}&g={}", p.id, v.gens);
         let style = format!("left:{}px;top:{}px", c.x, c.y);
-        canvas.push_str(&tree_card(p, relation_of.get(p.id.as_str()).copied().unwrap_or(""), &href, p.id == v.selected, &style));
+        canvas.push_str(&tree_card(p, relation_of.get(p.id.as_str()).copied().unwrap_or(""), &href, p.id == v.selected, &style, sh));
         if let Some(b) = birthday_soon(p, today) {
             canvas.push_str(&format!(
                 r#"<span class="bday" style="left:{}px;top:{}px" title="Birthday soon">{}</span>"#,
@@ -1147,7 +1158,8 @@ pub fn tree_page(menu: &AccountMenu, v: &TreeView) -> String {
         .iter()
         .map(|n| {
             format!(
-                r#"<a href="/tree?p={p}&amp;g={n}"{on}>{n} generations</a>"#,
+                r#"<a href="{t}?p={p}&amp;g={n}"{on}>{n} generations</a>"#,
+                t = esc(&tree_href),
                 p = esc(&v.selected),
                 on = if *n == v.gens { r#" class="on" aria-current="true""# } else { "" },
             )
@@ -1155,6 +1167,8 @@ pub fn tree_page(menu: &AccountMenu, v: &TreeView) -> String {
         .collect();
     let hint = if !v.rels.is_empty() {
         String::new()
+    } else if let Some(s) = sh {
+        format!(r#"<p class="muted">{} hasn't connected anyone in this tree yet.</p>"#, esc(s.from))
     } else if v.by_id.len() > 1 {
         let n = v.by_id.len() - 1;
         empty(
@@ -1203,7 +1217,7 @@ pub fn tree_page(menu: &AccountMenu, v: &TreeView) -> String {
                     format!(
                         r#"<div class="grp{}"><span>{title}</span><div>{}</div></div>"#,
                         if first { " first" } else { "" },
-                        name_chips(ids, v.by_id, v.gens)
+                        name_chips(ids, v.by_id, v.gens, &tree_href)
                     )
                 }
             };
@@ -1230,13 +1244,20 @@ pub fn tree_page(menu: &AccountMenu, v: &TreeView) -> String {
             } else {
                 ""
             };
+            let actions = match sh {
+                Some(_) => format!(r#"<a class="btn" href="{}">Open profile</a>"#, esc(&person_href(&p.id))),
+                None => format!(
+                    r#"<a class="btn" href="/people/{id}">Open profile</a><a class="btn outline" href="/people/{id}/relatives/new">Add a relative</a>"#,
+                    id = esc(&p.id)
+                ),
+            };
+            let linked = if sh.is_some() { "" } else { linked };
             format!(
                 r#"<aside class="panel" aria-label="Selected person"><div class="who">{face}<div><h2>{name}</h2><span class="muted">{sub}</span></div></div>{linked}{body}
-<a class="btn" href="/people/{id}">Open profile</a><a class="btn outline" href="/people/{id}/relatives/new">Add a relative</a></aside>"#,
-                face = face(p, "face"),
+{actions}</aside>"#,
+                face = face_in(p, "face", sh),
                 name = esc(&p.display_name),
                 sub = esc(&sub),
-                id = esc(&p.id),
             )
         }
     };
@@ -1249,27 +1270,131 @@ pub fn tree_page(menu: &AccountMenu, v: &TreeView) -> String {
             .unconnected
             .iter()
             .filter_map(|id| v.by_id.get(id))
-            .map(|p| tree_card(p, "Not connected yet", &format!("/people/{}/relatives/new", p.id), false, ""))
+            .map(|p| match sh {
+                Some(_) => tree_card(p, "Not connected yet", &person_href(&p.id), false, "", sh),
+                None => tree_card(p, "Not connected yet", &format!("/people/{}/relatives/new", p.id), false, "", None),
+            })
             .collect();
-        format!(
-            r#"<section class="box"><h2>Not connected to you yet</h2><p class="muted">Open someone and add how they're related to place them in the tree.</p><div class="loose">{cards}</div></section>"#
-        )
+        match sh {
+            Some(s) => format!(
+                r#"<section class="box"><h2>Also in {}'s people</h2><div class="loose">{cards}</div></section>"#,
+                esc(s.from)
+            ),
+            None => format!(
+                r#"<section class="box"><h2>Not connected to you yet</h2><p class="muted">Open someone and add how they're related to place them in the tree.</p><div class="loose">{cards}</div></section>"#
+            ),
+        }
     };
     let count = v.by_id.len();
     format!(
         r#"{head}{top}<main>
-<div class="tree-head"><div><h1>Family tree</h1><p class="subtitle">{count} {noun} in your tree</p></div>
-<div class="legend"><span class="k"><span class="sw-sel"></span>Selected</span><span class="k"><span class="sw-bd"></span>Birthday soon</span><nav class="toggle" aria-label="Generations shown">{toggle}</nav></div></div>
+<div class="tree-head"><div><h1>{title}</h1><p class="subtitle">{count} {noun} in {whose} tree</p></div>
+<div class="legend"><span class="k"><span class="sw-sel"></span>Selected</span><span class="k"><span class="sw-bd"></span>Birthday soon</span><nav class="toggle" aria-label="Generations shown">{toggle}</nav>{new_story}</div></div>
 {hint}
-<div class="tree-row"><div class="tree-wrap"><div class="canvas" style="width:{w}px;height:{h}px">{canvas}</div></div>{panel}</div>
-{unconnected}
+<div class="tree-row" id="tree"><div class="tree-wrap"><div class="canvas" style="width:{w}px;height:{h}px">{canvas}</div></div>{panel}</div>
+{unconnected}{around}
 <script>(function(){{var c=document.querySelector('.tcard.sel'),w=document.querySelector('.tree-wrap');if(c&&w){{w.scrollLeft=Math.max(0,c.offsetLeft+c.offsetWidth/2-w.clientWidth/2);}}}})();</script>
 {foot}"#,
         head = HEAD,
-        top = top(Some(menu), "tree"),
+        top = top(menu, if sh.is_some() { "shared" } else { "home" }),
+        new_story = match v.home {
+            Some(h) => format!(r#"<a class="btn orange small" href="/journal/new?d={}&amp;p={}">New story</a>"#, esc(&h.today), esc(&h.me.id)),
+            None => String::new(),
+        },
+        around = v.home.map(around_you).unwrap_or_default(),
         noun = if count == 1 { "person" } else { "people" },
+        title = match sh {
+            Some(s) => format!("{}\u{2019}s family tree", esc(s.from)),
+            None => "Family tree".into(),
+        },
+        whose = match sh {
+            Some(s) => format!("{}\u{2019}s", esc(s.from)),
+            None => "your".into(),
+        },
         w = v.layout.width,
         h = v.layout.height,
+        foot = FOOT,
+    )
+}
+
+/// Someone else's people, opened from Shared or a private link: names (and faces
+/// with the tree), each linking to their shared profile.
+pub fn shared_people_page(menu: Option<&AccountMenu>, sh: &SharedTree, list: &[PersonView], tree: bool) -> String {
+    let rows: String = list
+        .iter()
+        .map(|p| {
+            format!(
+                r#"<div class="hrow">{face}<div class="grow"><a href="{href}">{name}</a></div></div>"#,
+                face = face_in(p, "face small-face", Some(sh)),
+                href = esc(&format!("{}/people/{}", sh.base, p.id)),
+                name = esc(&p.display_name),
+            )
+        })
+        .collect();
+    let rows = if rows.is_empty() { r#"<p class="muted">No one here yet.</p>"#.to_string() } else { rows };
+    let tree_btn = if tree { format!(r#"<p><a class="btn outline small" href="{}/tree">See the family tree</a></p>"#, esc(sh.base)) } else { String::new() };
+    format!(
+        r#"{head}{top}<main class="narrow"><h1>{from}’s people</h1><p class="subtitle">Shared with you by {from}. Read-only.</p>{tree_btn}<section class="box">{rows}</section>{foot}"#,
+        head = HEAD,
+        top = top(menu, "shared"),
+        from = esc(sh.from),
+        foot = FOOT,
+    )
+}
+
+/// One person in someone else's share: their face, the details shared with you,
+/// and (with the tree) how they're related. Fields were filtered before this.
+pub fn shared_person(
+    menu: Option<&AccountMenu>,
+    sh: &SharedTree,
+    p: &PersonView,
+    names: &HashMap<String, &str>,
+    rels: &[RelationshipRow],
+    tree: bool,
+) -> String {
+    let fields: String = p
+        .fields
+        .iter()
+        .map(|f| format!(r#"<tr><th scope="row">{}</th><td>{}</td></tr>"#, kind_label(&f.kind, &f.label), esc(&f.value)))
+        .collect();
+    let details = if fields.is_empty() {
+        String::new()
+    } else {
+        format!(r#"<section class="box" id="details"><h2>Details</h2><table>{fields}</table></section>"#)
+    };
+    let mut rel_rows = String::new();
+    if tree {
+        for r in rels {
+            if let Some((other, how)) = r.from_side(&p.id) {
+                let Some(oname) = names.get(&other) else { continue };
+                rel_rows.push_str(&format!(
+                    r#"<tr><td>{name} is the <strong>{how}</strong> of <a href="{href}">{oname}</a></td></tr>"#,
+                    name = esc(&p.display_name),
+                    how = how.phrase(),
+                    href = esc(&format!("{}/people/{other}", sh.base)),
+                    oname = esc(oname),
+                ));
+            }
+        }
+        if rel_rows.is_empty() {
+            rel_rows.push_str(r#"<tr><td class="muted">No relationships yet.</td></tr>"#);
+        }
+    }
+    let rels_box = if tree { format!(r#"<section class="box" id="relationships"><h2>Relationships</h2><table>{rel_rows}</table></section>"#) } else { String::new() };
+    let back = if tree {
+        format!(r#"<a href="{}/tree?p={}">← {}’s tree</a>"#, esc(sh.base), esc(&p.id), esc(sh.from))
+    } else {
+        format!(r#"<a href="{}/people">← {}’s people</a>"#, esc(sh.base), esc(sh.from))
+    };
+    let nothing = if details.is_empty() && !tree { r#"<p class="muted">Nothing else about them is shared with you.</p>"# } else { "" };
+    format!(
+        r#"{head}{top}<main class="narrow"><p style="margin:0">{back}</p><h1 class="person-title" style="display:flex;align-items:center;gap:12px">{face} <span>{name}</span></h1><p class="subtitle">In {from}’s family. Read-only.</p>
+{rels_box}{details}{nothing}{foot}"#,
+        head = HEAD,
+        top = top(menu, "shared"),
+        face = face_in(p, "face", Some(sh)),
+        name = esc(&p.display_name),
+        from = esc(sh.from),
         foot = FOOT,
     )
 }

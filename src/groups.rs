@@ -3,8 +3,11 @@
 //! either an Immich account on this server, who signs in to see what's shared, or
 //! a relative without one, who gets a private link (`db::create_share_link`).
 //! Journal entries list the groups that can read them; none means only the owner.
+//! A group can also see the whole tree and, separately, contact details
+//! (`Access`); private fields are never shown to anyone but the owner.
 
 use crate::journal::{self, EntryView};
+use crate::people::{self, Category, FieldView, PersonView};
 use crate::store::{self, EntryDoc, GroupDoc, MemberDoc, Result, Store};
 use std::collections::HashSet;
 
@@ -31,7 +34,7 @@ pub fn create(st: &Store, owner: &str, name: &str) -> Result<Option<String>> {
     let _w = st.lock();
     let mut doc = st.load_groups(owner)?;
     let id = store::new_person_id(|c| taken(&doc.groups, c));
-    doc.groups.push(GroupDoc { id: id.clone(), name, members: Vec::new() });
+    doc.groups.push(GroupDoc { id: id.clone(), name, ..Default::default() });
     st.save_groups(owner, &doc)?;
     Ok(Some(id))
 }
@@ -77,12 +80,12 @@ pub fn add_user(st: &Store, owner: &str, group: &str, user_id: &str, name: &str)
     if user_id == owner || !crate::immich::valid_id(user_id) {
         return Ok(Added::Invalid);
     }
-    add(st, owner, group, MemberDoc { id: String::new(), name: tidy(name), user: Some(user_id.to_string()) })
+    add(st, owner, group, MemberDoc { id: String::new(), name: tidy(name), user: Some(user_id.to_string()), person: None })
 }
 
 /// Add a relative without an account; they'll need a link.
 pub fn add_relative(st: &Store, owner: &str, group: &str, name: &str) -> Result<Added> {
-    add(st, owner, group, MemberDoc { id: String::new(), name: tidy(name), user: None })
+    add(st, owner, group, MemberDoc { id: String::new(), name: tidy(name), user: None, person: None })
 }
 
 fn add(st: &Store, owner: &str, group: &str, mut m: MemberDoc) -> Result<Added> {
@@ -184,6 +187,91 @@ pub fn may_see_photo(st: &Store, owner: &str, viewer: Viewer, asset: &str) -> Re
     Ok(visible(st, owner, viewer)?.iter().any(|e| e.doc.photos.iter().any(|p| p == asset)))
 }
 
+/// Switch the tree and contact details on or off for a group. False if there's no such group.
+pub fn set_shares(st: &Store, owner: &str, group: &str, tree: bool, details: bool) -> Result<bool> {
+    let _w = st.lock();
+    let mut doc = st.load_groups(owner)?;
+    let Some(g) = doc.groups.iter_mut().find(|g| g.id == group) else { return Ok(false) };
+    g.tree = tree;
+    g.details = details;
+    st.save_groups(owner, &doc)?;
+    Ok(true)
+}
+
+/// What of an owner's people a viewer may see, from every group they're in.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Access {
+    /// Names, relationships and faces of everyone in the tree.
+    pub tree: bool,
+    /// Contact details (and names), without relationships or faces unless `tree`.
+    pub details: bool,
+}
+
+impl Access {
+    pub fn any(self) -> bool {
+        self.tree || self.details
+    }
+}
+
+pub fn access(groups: &[GroupDoc], viewer: Viewer) -> Access {
+    let mine = groups_of(groups, viewer);
+    let mut a = Access::default();
+    for g in groups.iter().filter(|g| mine.contains(g.id.as_str())) {
+        a.tree |= g.tree;
+        a.details |= g.details;
+    }
+    a
+}
+
+pub fn access_to(st: &Store, owner: &str, viewer: Viewer) -> Result<Access> {
+    Ok(access(&list(st, owner)?, viewer))
+}
+
+/// Whether a viewer may see this field: never a private one (checked first,
+/// whatever the groups say), then by the field's kind.
+pub fn may_see_field(f: &FieldView, a: Access) -> bool {
+    if f.is_private() {
+        return false;
+    }
+    match people::kind(&f.kind).map(|k| k.category) {
+        Some(Category::Names) => a.any(),
+        Some(Category::Relationships) => a.tree,
+        Some(Category::ContactDetails) => a.details,
+        None => false,
+    }
+}
+
+/// The owner's people as this viewer may see them: nobody if nothing is shared;
+/// private and unshared fields removed; no faces without the tree.
+pub fn shared_people(st: &Store, owner: &str, a: Access) -> Result<Vec<PersonView>> {
+    if !a.any() {
+        return Ok(Vec::new());
+    }
+    let mut list = people::list_people(st, owner)?;
+    for p in &mut list {
+        p.fields.retain(|f| may_see_field(f, a));
+        if !a.tree {
+            p.immich_person_id = None;
+        }
+    }
+    Ok(list)
+}
+
+/// Owners whose tree or contact details this signed-in user may see.
+pub fn people_shared_with_user(st: &Store, user: &str) -> Result<Vec<(String, Access)>> {
+    let mut out = Vec::new();
+    for owner in st.owners()? {
+        if owner == user {
+            continue;
+        }
+        let a = access_to(st, &owner, Viewer::User(user))?;
+        if a.any() {
+            out.push((owner, a));
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -271,5 +359,45 @@ mod tests {
 
         let groups = list(&st, TIM).unwrap();
         assert_eq!(audience(&groups, &[cousins.clone(), "bogus".into(), close.clone(), cousins.clone()]), [close, cousins]);
+    }
+    #[test]
+    fn tree_and_details_are_shared_per_group_and_private_fields_never() {
+        let (st, kid) = setup("tree");
+        let add = |kind: &str, value: &str| people::add_field(&st, TIM, &kid, kind, "", value).unwrap().unwrap();
+        add("name.given", "Kid");
+        add("phone", "+1 555 010 0002");
+        let secret = add("email", "kid@example.com");
+        add("birthday", "2019-04-01");
+        add("related", "Example Parent");
+        people::set_field_private(&st, TIM, &kid, secret, true).unwrap();
+        people::set_kind_private(&st, TIM, "birthday", true).unwrap();
+        people::set_immich_person(&st, TIM, &kid, Some("5555eeee-0000-0000-0000-000000000005")).unwrap();
+
+        let cousins = create(&st, TIM, "Cousins").unwrap().unwrap();
+        let close = create(&st, TIM, "Close family").unwrap().unwrap();
+        add_user(&st, TIM, &cousins, AVERY, "Avery").unwrap();
+        let Added::Member(grandma) = add_relative(&st, TIM, &close, "Grandma").unwrap() else { panic!() };
+        assert_eq!(access_to(&st, TIM, Viewer::User(AVERY)).unwrap(), Access::default(), "nothing until a switch is on");
+        assert!(shared_people(&st, TIM, Access::default()).unwrap().is_empty());
+        assert!(people_shared_with_user(&st, AVERY).unwrap().is_empty());
+
+        assert!(set_shares(&st, TIM, &cousins, true, false).unwrap());
+        assert!(set_shares(&st, TIM, &close, false, true).unwrap());
+        assert!(!set_shares(&st, TIM, "nope", true, true).unwrap());
+        let kinds = |a: Access| {
+            let list = shared_people(&st, TIM, a).unwrap();
+            let p = list.into_iter().find(|p| p.id == kid).unwrap();
+            (p.fields.into_iter().map(|f| f.kind).collect::<Vec<_>>(), p.immich_person_id.is_some())
+        };
+        let tree = access_to(&st, TIM, Viewer::User(AVERY)).unwrap();
+        assert_eq!(tree, Access { tree: true, details: false });
+        assert_eq!(kinds(tree), (vec!["name.given".to_string(), "related".into()], true));
+        let details = access_to(&st, TIM, Viewer::Member(&grandma)).unwrap();
+        assert_eq!(details, Access { tree: false, details: true });
+        assert_eq!(kinds(details), (vec!["name.given".to_string(), "phone".into()], false), "no faces or relationships without the tree");
+        let both = Access { tree: true, details: true };
+        assert_eq!(kinds(both).0, ["name.given", "phone", "related"], "the private email and the private-everywhere birthday stay hidden");
+        assert_eq!(people_shared_with_user(&st, AVERY).unwrap(), [(TIM.to_string(), tree)]);
+        assert!(people_shared_with_user(&st, TIM).unwrap().is_empty());
     }
 }

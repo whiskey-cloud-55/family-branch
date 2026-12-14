@@ -38,6 +38,17 @@ CREATE TABLE IF NOT EXISTS share_link (
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   UNIQUE (immich_user_id, member_id)
 );
+-- Birthday calendars for group members (groups with the calendar switch on).
+-- `viewer` is "u:<immich user id>" for a member who signs in, "m:<member id>" for
+-- a link-only one. Separate from share_link, so giving the calendar URL to a
+-- calendar host never gives away the private link. Only the SHA-256 is stored.
+CREATE TABLE IF NOT EXISTS group_feed (
+  token_hash TEXT PRIMARY KEY,
+  immich_user_id TEXT NOT NULL REFERENCES account(immich_user_id) ON DELETE CASCADE,
+  viewer TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (immich_user_id, viewer)
+);
 ";
 
 pub fn open(path: &str) -> rusqlite::Result<Connection> {
@@ -377,7 +388,45 @@ pub fn delete_share_link(c: &Connection, user_id: &str, member_id: &str) -> rusq
 
 pub fn delete_share_links_for(c: &Connection, user_id: &str) -> rusqlite::Result<()> {
     c.execute("DELETE FROM share_link WHERE immich_user_id = ?1", params![user_id])?;
+    c.execute("DELETE FROM group_feed WHERE immich_user_id = ?1", params![user_id])?;
     Ok(())
+}
+
+/// A new birthday-calendar link for a group member of `owner`'s, replacing any earlier one.
+pub fn create_group_feed(c: &Connection, owner: &str, viewer: &str) -> rusqlite::Result<String> {
+    let mut buf = [0u8; 32];
+    getrandom::getrandom(&mut buf).expect("OS random number generator");
+    let token = hex(&buf);
+    c.execute(
+        "INSERT INTO group_feed (token_hash, immich_user_id, viewer) VALUES (?1, ?2, ?3)
+         ON CONFLICT(immich_user_id, viewer) DO UPDATE SET token_hash = excluded.token_hash, created_at = datetime('now')",
+        params![hash_token(&token), owner, viewer],
+    )?;
+    Ok(token)
+}
+
+/// Whose calendar link this is: (the sharing account, viewer).
+pub fn group_feed(c: &Connection, token: &str) -> rusqlite::Result<Option<(Account, String)>> {
+    if token.len() != 64 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Ok(None);
+    }
+    c.query_row(
+        "SELECT a.immich_user_id, a.name, a.email, f.viewer
+           FROM group_feed f JOIN account a ON a.immich_user_id = f.immich_user_id
+          WHERE f.token_hash = ?1",
+        params![hash_token(&token.to_ascii_lowercase())],
+        |r| Ok((Account { immich_user_id: r.get(0)?, name: r.get(1)?, email: r.get(2)? }, r.get(3)?)),
+    )
+    .optional()
+}
+
+/// When this viewer's calendar link was made (UTC), if they have one.
+pub fn group_feed_made(c: &Connection, owner: &str, viewer: &str) -> rusqlite::Result<Option<String>> {
+    c.query_row("SELECT created_at FROM group_feed WHERE immich_user_id = ?1 AND viewer = ?2", params![owner, viewer], |r| r.get(0)).optional()
+}
+
+pub fn delete_group_feed(c: &Connection, owner: &str, viewer: &str) -> rusqlite::Result<bool> {
+    Ok(c.execute("DELETE FROM group_feed WHERE immich_user_id = ?1 AND viewer = ?2", params![owner, viewer])? > 0)
 }
 
 pub fn delete_sessions_for(c: &Connection, user_id: &str) -> rusqlite::Result<()> {
@@ -436,8 +485,19 @@ mod tests {
         assert!(delete_share_link(&c, "u1", "m-grandma").unwrap());
         assert!(share_link(&c, &g2).unwrap().is_none());
         let g3 = create_share_link(&c, "u1", "m-x").unwrap();
+        let cal = create_group_feed(&c, "u1", "m:m-x").unwrap();
+        assert_ne!(cal, g3);
+        assert_eq!(group_feed(&c, &cal).unwrap().unwrap().1, "m:m-x");
+        assert!(group_feed(&c, &g3).unwrap().is_none(), "a private link is not a calendar link");
+        assert!(group_feed_made(&c, "u1", "m:m-x").unwrap().is_some());
+        let cal2 = create_group_feed(&c, "u1", "m:m-x").unwrap();
+        assert!(group_feed(&c, &cal).unwrap().is_none(), "a new calendar link replaces the old one");
+        assert!(delete_group_feed(&c, "u1", "m:m-x").unwrap());
+        assert!(group_feed(&c, &cal2).unwrap().is_none());
+        let cal3 = create_group_feed(&c, "u1", "u:u2").unwrap();
         delete_share_links_for(&c, "u1").unwrap();
         assert!(share_link(&c, &g3).unwrap().is_none());
+        assert!(group_feed(&c, &cal3).unwrap().is_none(), "disconnecting turns calendars off too");
     }
 
     #[test]

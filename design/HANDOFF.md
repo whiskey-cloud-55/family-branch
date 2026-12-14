@@ -121,4 +121,9 @@ Nothing on the original list. Open questions for later: person-page redesign and
 - The top-bar Journal link is now Shared (`/shared`): stories other people shared with you. Header nav: Home / Tree / People / Shared.
 - Each person's journal calendar lives on their own page at `/people/{id}/journal`; `/journal` redirects to your own. Groups (sharing circles) are in `src/groups.rs` and `src/groups_web.rs`.
 - Earlier sections above that say "Journal tab" or `/journal` describe the old layout.
-- Still to review for design: Shared page, groups screens, journal on person pages, at 1280px and 375px.
+- Design review 2026-12-12 (live on dev machine at 375px, no horizontal overflow on Home, Tree, People, Shared, Groups, My Profile, journal, photos), and fixes made:
+  - My Profile top nav is now People, Journal, Photos, so the journal is one tap away on a phone.
+  - Shared and Groups empty states use the shared empty-state card (`nothing_shared()`, `no_groups()`), not wrapped in a box (a box gave a double border).
+  - Shared has a Manage groups button under its title; Groups is also in the account menu.
+- Photos page checked with real data: month heading, five square tiles, avatar from the linked face. Show more and the video badge still unchecked.
+- Not yet reviewed: Groups with real members, the private-link box, `/s/{token}`, per-group sharing of tree and contact details (Coding is building it).

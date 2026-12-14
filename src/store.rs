@@ -47,10 +47,6 @@ impl From<serde_yaml::Error> for StoreError {
 
 pub type Result<T> = std::result::Result<T, StoreError>;
 
-fn is_false(b: &bool) -> bool {
-    !*b
-}
-
 /// Accept any YAML scalar as text, so hand-edited values like `value: 9` or
 /// `value: 2019-04-01` read back as strings.
 fn scalar<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<String, D::Error> {
@@ -158,8 +154,21 @@ pub struct GroupDoc {
     pub id: String,
     #[serde(deserialize_with = "scalar")]
     pub name: String,
+    /// The group sees the whole tree: names, relationships and faces.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub tree: bool,
+    /// The group sees contact details (phone, email, birthday…).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub details: bool,
+    /// Members can subscribe to a birthday calendar.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub calendar: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub members: Vec<MemberDoc>,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 /// Someone in a group: an Immich account on this server (`user`), who signs in
@@ -175,6 +184,10 @@ pub struct MemberDoc {
     /// Their Immich user id; none for a link-only relative.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user: Option<String>,
+    /// Who they are in the owner's tree (a person GUID), so their birthday
+    /// calendar can say how everyone is related to them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub person: Option<String>,
 }
 
 /// A real calendar day written as `YYYY-MM-DD`.
@@ -494,6 +507,11 @@ impl Store {
         });
         for g in &mut doc.groups {
             g.members.retain(|m| is_guid(&m.id) && m.user.as_deref().is_none_or(crate::immich::valid_id));
+            for m in &mut g.members {
+                if m.person.as_deref().is_some_and(|p| !valid_person_id(p)) {
+                    m.person = None;
+                }
+            }
         }
         Ok(doc)
     }
@@ -633,9 +651,12 @@ mod tests {
             groups: vec![GroupDoc {
                 id: new_person_id(|_| false),
                 name: "Close family".into(),
+                tree: true,
+                details: false,
+                calendar: true,
                 members: vec![
-                    MemberDoc { id: new_person_id(|_| false), name: "Avery".into(), user: Some("2222bbbb-0000-0000-0000-000000000002".into()) },
-                    MemberDoc { id: new_person_id(|_| false), name: "Grandma".into(), user: None },
+                    MemberDoc { id: new_person_id(|_| false), name: "Avery".into(), user: Some("2222bbbb-0000-0000-0000-000000000002".into()), person: None },
+                    MemberDoc { id: new_person_id(|_| false), name: "Grandma".into(), user: None, person: Some(me.clone()) },
                 ],
             }],
             notes: "Kept by hand.\n".into(),

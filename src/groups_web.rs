@@ -2,6 +2,9 @@
 //! signed-in members, and the private-link page for relatives without an
 //! account. Photos in shared stories are fetched with the sharer's own Immich
 //! key, and only for photos that are in a story shared with the viewer.
+//! A group can also see the sharer's tree and contact details (read-only pages
+//! under `/shared/<owner>/` and `/s/<token>/`); faces there are fetched by
+//! Family Branch person id, only for people in that shared tree.
 
 use crate::{
     auth, calendar_web::base_url,
@@ -9,9 +12,10 @@ use crate::{
     groups::{self, Added, Viewer},
     immich,
     pages::{self, esc},
-    people_web::{account_menu, signed_in},
+    people,
+    people_web::{account_menu, signed_in, TreeQuery},
     store::GroupDoc,
-    AppState,
+    tree, AppState,
 };
 use axum::{
     extract::{Path, Query, State},
@@ -64,9 +68,9 @@ fn page(s: &AppState, a: &db::Account, headers: &HeaderMap, fresh: Option<Fresh>
             let url = format!("{}/s/{}", base_url(s, headers), f.token);
             format!(
                 r#"<section class="box" style="border:2px solid #2F6FB0"><h2>Private link for {who}</h2>
-<p>Send this to {who}. It opens the stories you share with {group}, without an account. Copy it now: for safety it's only shown once. Making a new link for {who} turns this one off.</p>
+<p>Send this to {who}. It opens what you share with {group}, without an account. Copy it now: for safety it's only shown once. Making a new link for {who} turns this one off.</p>
 <p class="secret">{url}</p><label>Copy<input readonly value="{url}" onclick="this.select()"></label>
-<p class="muted">Anyone with the link can read those stories, so send it only to {who}. They have to be able to reach this server (on a Tailscale-only server: a device in your tailnet).</p></section>"#,
+<p class="muted">Anyone with the link can see what {group} sees, so send it only to {who}. They have to be able to reach this server (on a Tailscale-only server: a device in your tailnet).</p></section>"#,
                 who = esc(f.member),
                 group = esc(f.group),
                 url = esc(&url),
@@ -80,15 +84,15 @@ fn page(s: &AppState, a: &db::Account, headers: &HeaderMap, fresh: Option<Fresh>
         boxes.push_str(&group_box(g, &accounts, owner, &links));
     }
     if groups.is_empty() {
-        boxes = format!(r#"<section class="box">{}</section>"#, pages::no_groups());
+        boxes = pages::no_groups();
     }
     let body = format!(
         r#"<h1>Groups</h1>
-<p class="subtitle">Share stories with the people in a group, like circles. A story stays yours alone until you tick a group on it.</p>
+<p class="subtitle">Share with the people in a group, like circles. Each group can see your family tree and contact details if you switch them on, and the stories you tick for it. A story stays yours alone until you tick a group on it.</p>
 {fresh}{err}
 <section class="box" id="new-group"><h2>New group</h2><form method="post" action="/groups" style="max-width:520px"><label>Name<input name="name" maxlength="80" placeholder="Close family" required></label><button type="submit">Make group</button></form></section>
 {boxes}
-<p class="muted">Private details stay private whatever the groups say. Sharing the tree and contact details with groups comes later; for now groups share journal stories.</p>"#,
+<p class="muted">Details you've marked private stay private whatever the groups say.</p>"#,
         err = error.map(|e| format!(r#"<p class="err" role="alert">{}</p>"#, esc(e))).unwrap_or_default(),
     );
     (status, Html(pages::shell(&account_menu(s, a), "", true, &body))).into_response()
@@ -130,8 +134,17 @@ fn group_box(g: &GroupDoc, accounts: &[db::Account], owner: &str, links: &HashMa
         1 => "1 person".to_string(),
         n => format!("{n} people"),
     };
+    let checked = |on: bool| if on { " checked" } else { "" };
+    let shares = format!(
+        r#"<form method="post" action="/groups/{gid}/shares" class="shares"><p style="margin:0 0 6px"><b>What this group sees</b></p>
+<label class="check"><input type="checkbox" name="tree" value="1"{t}> Family tree <span class="muted">names, relationships and faces of everyone in your tree</span></label>
+<label class="check"><input type="checkbox" name="details" value="1"{d}> Contact details <span class="muted">phone, email, address, birthday and the rest</span></label>
+<p class="muted" style="margin:6px 0">Plus any story you tick this group on.</p><button type="submit" class="outline">Save</button></form>"#,
+        t = checked(g.tree),
+        d = checked(g.details),
+    );
     format!(
-        r#"<section class="box" id="g-{gid}"><div class="box-head"><h2>{name}</h2><span class="muted">{count}</span></div>{members}
+        r#"<section class="box" id="g-{gid}"><div class="box-head"><h2>{name}</h2><span class="muted">{count}</span></div>{shares}{members}
 <details class="add"><summary>Add someone</summary>{add_user}
 <form method="post" action="/groups/{gid}/members"><label>A relative without an account<input name="name" maxlength="80" placeholder="Grandma"></label><button type="submit">Add and make their link</button></form></details>
 <details class="add"><summary>Rename or delete</summary>
@@ -290,11 +303,23 @@ pub async fn shared(State(s): State<AppState>, headers: HeaderMap) -> Response {
         Ok(a) => a,
         Err(r) => return r,
     };
-    let items = match groups::shared_with_user(&s.people, &a.immich_user_id) {
-        Ok(i) => i,
-        Err(e) => return failed("loading shared stories", e),
+    let loaded = groups::shared_with_user(&s.people, &a.immich_user_id)
+        .and_then(|i| Ok((i, groups::people_shared_with_user(&s.people, &a.immich_user_id)?)));
+    let (items, trees) = match loaded {
+        Ok(x) => x,
+        Err(e) => return failed("loading what's shared", e),
     };
     let mut names: HashMap<String, String> = HashMap::new();
+    let mut families = String::new();
+    for (owner, access) in &trees {
+        let n = db::account(&auth::conn(&s), owner).ok().flatten().map(|x| x.name).unwrap_or_else(|| "someone".into());
+        families.push_str(&format!(
+            r#"<div class="hrow"><div class="grow"><b>{who}’s family</b></div>{btns}</div>"#,
+            who = esc(&n),
+            btns = share_buttons(&format!("/shared/{owner}"), *access),
+        ));
+        names.insert(owner.clone(), n);
+    }
     let mut list = String::new();
     for (owner, e) in &items {
         if !names.contains_key(owner) {
@@ -303,13 +328,16 @@ pub async fn shared(State(s): State<AppState>, headers: HeaderMap) -> Response {
         }
         list.push_str(&pages::shared_entry(e, &names[owner], &format!("/shared/{owner}/photos")));
     }
-    if list.is_empty() {
-        list = format!(r#"<section class="box">{}</section>"#, pages::nothing_shared());
-    } else {
-        list = format!(r#"<section class="box">{list}</section>"#);
+    if list.is_empty() && families.is_empty() {
+        list = pages::nothing_shared();
+    } else if !list.is_empty() {
+        list = format!(r#"<section class="box"><h2>Stories</h2>{list}</section>"#);
+    }
+    if !families.is_empty() {
+        families = format!(r#"<section class="box"><h2>Family trees</h2>{families}</section>"#);
     }
     let body = format!(
-        r#"<h1>Shared with you</h1><p class="subtitle">Stories your family shared with a group you're in, newest first. To share your own, tick a group on a story.</p><p><a class="btn outline small" href="/groups">Manage groups</a></p>{list}"#
+        r#"<h1>Shared with you</h1><p class="subtitle">What your family shared with a group you're in: their trees and details, and stories newest first. To share your own, set up a group.</p><p><a class="btn outline small" href="/groups">Manage groups</a></p>{families}{list}"#
     );
     Html(pages::shell(&account_menu(&s, &a), "shared", true, &body)).into_response()
 }
@@ -329,9 +357,7 @@ async fn owner_photo(s: &AppState, owner: &str, viewer: Viewer<'_>, asset: &str,
         Ok(false) => return StatusCode::NOT_FOUND.into_response(),
         Err(e) => return failed("checking a shared photo", e),
     }
-    // The sharer's own key (or the dev-only IMMICH_API_KEY override, as for their own pages).
-    let key = s.keys.get(owner).ok().flatten().map(|k| k.secret).or_else(|| Some(s.immich_api_key.clone()).filter(|k| !k.is_empty()));
-    let Some(key) = key else {
+    let Some(key) = owner_key(s, owner) else {
         return StatusCode::NOT_FOUND.into_response();
     };
     match immich::asset_thumbnail(&s.http, &s.immich_url, &key, asset, large).await {
@@ -383,8 +409,10 @@ pub async fn link_view(State(s): State<AppState>, Path(token): Path<String>) -> 
     let Some((_, m)) = groups::find_member(&gs, &member).filter(|(_, m)| m.user.is_none()) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let entries = match groups::visible(&s.people, &owner.immich_user_id, Viewer::Member(&member)) {
-        Ok(e) => e,
+    let loaded = groups::visible(&s.people, &owner.immich_user_id, Viewer::Member(&member))
+        .map(|e| (e, groups::access(&gs, Viewer::Member(&member))));
+    let (entries, access) = match loaded {
+        Ok(x) => x,
         Err(e) => return failed("loading shared stories", e),
     };
     let list: String = entries.iter().map(|e| pages::shared_entry(e, &owner.name, &format!("/s/{token}/photos"))).collect();
@@ -393,8 +421,13 @@ pub async fn link_view(State(s): State<AppState>, Path(token): Path<String>) -> 
     } else {
         list
     };
+    let family = if access.any() {
+        format!(r#"<section class="box"><h2>The family</h2><p>{}</p></section>"#, share_buttons(&format!("/s/{token}"), access))
+    } else {
+        String::new()
+    };
     let body = format!(
-        r#"<h1>Stories from {from}</h1><p class="subtitle">For {who}. This page is private: keep the link to yourself.</p><section class="box">{list}</section>"#,
+        r#"<h1>From {from}</h1><p class="subtitle">For {who}. This page is private: keep the link to yourself.</p>{family}<section class="box"><h2>Stories</h2>{list}</section>"#,
         from = esc(&owner.name),
         who = esc(&m.name),
     );
@@ -409,4 +442,262 @@ pub async fn link_photo(State(s): State<AppState>, Path((token, asset)): Path<(S
     let mut r = owner_photo(&s, &owner.immich_user_id, Viewer::Member(&member), &asset, q.size.as_deref() == Some("preview")).await;
     r.headers_mut().insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
     r
+}
+
+// ------------------------------------------------------------ shared trees and people
+
+/// Someone looking at another account's shared people: a signed-in member
+/// (`/shared/<owner>/…`) or a relative with a private link (`/s/<token>/…`).
+struct Visit {
+    owner: db::Account,
+    /// The signed-in viewer; None for a private link.
+    account: Option<db::Account>,
+    /// The link member's id, for a private link.
+    member: Option<String>,
+    base: String,
+    access: groups::Access,
+}
+
+impl Visit {
+    fn page(&self, s: &AppState, render: impl FnOnce(Option<&pages::AccountMenu>, &pages::SharedTree) -> String) -> Response {
+        let sh = pages::SharedTree { base: &self.base, from: &self.owner.name };
+        let menu = self.account.as_ref().map(|a| account_menu(s, a));
+        let r = Html(render(menu.as_ref(), &sh)).into_response();
+        self.wrap(r)
+    }
+
+    /// Pages opened with a private link carry the secret in their address.
+    fn wrap(&self, r: Response) -> Response {
+        if self.member.is_some() { secret_headers(r) } else { r }
+    }
+}
+
+fn visit_user(s: &AppState, headers: &HeaderMap, owner: &str) -> Result<Visit, Response> {
+    let a = signed_in(s, headers)?;
+    if !immich::valid_id(owner) || owner == a.immich_user_id {
+        return Err(StatusCode::NOT_FOUND.into_response());
+    }
+    let found = db::account(&auth::conn(s), owner);
+    let o = match found {
+        Ok(Some(o)) => o,
+        Ok(None) => return Err(StatusCode::NOT_FOUND.into_response()),
+        Err(e) => return Err(failed("looking up a sharer", e)),
+    };
+    let access = groups::access_to(&s.people, owner, Viewer::User(&a.immich_user_id)).map_err(|e| failed("checking shared access", e))?;
+    if !access.any() {
+        return Err(StatusCode::NOT_FOUND.into_response());
+    }
+    Ok(Visit { base: format!("/shared/{owner}"), owner: o, account: Some(a), member: None, access })
+}
+
+fn visit_link(s: &AppState, token: &str) -> Result<Visit, Response> {
+    let (owner, member) = link_member(s, token)?;
+    // Removed from every group since, or nothing shared: nothing to see.
+    let access = groups::access_to(&s.people, &owner.immich_user_id, Viewer::Member(&member)).map_err(|e| failed("checking shared access", e))?;
+    if !access.any() {
+        return Err(StatusCode::NOT_FOUND.into_response());
+    }
+    Ok(Visit { base: format!("/s/{token}"), owner, account: None, member: Some(member), access })
+}
+
+fn shared_list(s: &AppState, v: &Visit) -> Result<Vec<people::PersonView>, Response> {
+    groups::shared_people(&s.people, &v.owner.immich_user_id, v.access).map_err(|e| failed("loading shared people", e))
+}
+
+fn tree_view(s: &AppState, v: Visit, q: TreeQuery) -> Response {
+    if !v.access.tree {
+        return Redirect::to(&format!("{}/people", v.base)).into_response();
+    }
+    let list = match shared_list(s, &v) {
+        Ok(l) => l,
+        Err(r) => return r,
+    };
+    let rels = match people::relationships(&s.people, &v.owner.immich_user_id) {
+        Ok(r) => r,
+        Err(e) => return failed("loading shared relationships", e),
+    };
+    // The tree hangs from the sharer's own person; without one, there's only a list.
+    let Some(root) = list.iter().find(|p| p.is_self).map(|p| p.id.clone()) else {
+        return Redirect::to(&format!("{}/people", v.base)).into_response();
+    };
+    let ids: Vec<String> = list.iter().map(|p| p.id.clone()).collect();
+    let t = tree::build(&root, &ids, &rels);
+    let by_id: HashMap<String, &people::PersonView> = list.iter().map(|p| (p.id.clone(), p)).collect();
+    let gens = q.g.unwrap_or(3).clamp(2, 4);
+    let layout = tree::layout(&t, &rels, &tree::pick_generations(&t, gens));
+    let selected = q.p.filter(|p| by_id.contains_key(p)).unwrap_or(root);
+    v.page(s, |menu, sh| {
+        let view = pages::TreeView {
+            tree: &t,
+            layout: &layout,
+            by_id: &by_id,
+            rels: &rels,
+            selected,
+            gens,
+            shared: Some(pages::SharedTree { base: sh.base, from: sh.from }),
+            home: None,
+        };
+        pages::shared_tree_page(menu, &view)
+    })
+}
+
+fn people_view(s: &AppState, v: Visit) -> Response {
+    let list = match shared_list(s, &v) {
+        Ok(l) => l,
+        Err(r) => return r,
+    };
+    let tree = v.access.tree;
+    v.page(s, |menu, sh| pages::shared_people_page(menu, sh, &list, tree))
+}
+
+fn person_view(s: &AppState, v: Visit, id: &str) -> Response {
+    let list = match shared_list(s, &v) {
+        Ok(l) => l,
+        Err(r) => return r,
+    };
+    let Some(p) = list.iter().find(|p| p.id == id) else {
+        return v.wrap(StatusCode::NOT_FOUND.into_response());
+    };
+    let rels = if v.access.tree {
+        match people::relationships(&s.people, &v.owner.immich_user_id) {
+            Ok(r) => r,
+            Err(e) => return failed("loading shared relationships", e),
+        }
+    } else {
+        Vec::new()
+    };
+    let names: HashMap<String, &str> = list.iter().map(|p| (p.id.clone(), p.display_name.as_str())).collect();
+    let tree = v.access.tree;
+    v.page(s, |menu, sh| pages::shared_person(menu, sh, p, &names, &rels, tree))
+}
+
+/// The sharer's Immich key (or the dev-only `IMMICH_API_KEY` override, as for their own pages).
+fn owner_key(s: &AppState, owner: &str) -> Option<String> {
+    s.keys.get(owner).ok().flatten().map(|k| k.secret).or_else(|| Some(s.immich_api_key.clone()).filter(|k| !k.is_empty()))
+}
+
+/// A face in a shared tree, by Family Branch person id: only for someone in the
+/// shared tree who is linked to an Immich face, fetched with the sharer's key.
+async fn face_view(s: &AppState, v: Visit, id: &str) -> Response {
+    let r = face_inner(s, &v, id).await;
+    let mut r = v.wrap(r);
+    r.headers_mut().insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+    r
+}
+
+async fn face_inner(s: &AppState, v: &Visit, id: &str) -> Response {
+    if !v.access.tree || s.immich_url.is_empty() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let list = match shared_list(s, v) {
+        Ok(l) => l,
+        Err(r) => return r,
+    };
+    let Some(iid) = list.iter().find(|p| p.id == id).and_then(|p| p.immich_person_id.clone()) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Some(key) = owner_key(s, &v.owner.immich_user_id) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    match immich::person_thumbnail(&s.http, &s.immich_url, &key, &iid).await {
+        Ok((ct, bytes)) => {
+            let ct = if ct.starts_with("image/") { ct } else { "image/jpeg".to_string() };
+            ([(header::CONTENT_TYPE, ct), (header::CACHE_CONTROL, "private, max-age=86400".to_string())], bytes).into_response()
+        }
+        Err(e) => {
+            warn!("shared face {id} failed: {e}");
+            StatusCode::NOT_FOUND.into_response()
+        }
+    }
+}
+
+pub async fn shared_tree(State(s): State<AppState>, headers: HeaderMap, Path(owner): Path<String>, Query(q): Query<TreeQuery>) -> Response {
+    match visit_user(&s, &headers, &owner) {
+        Ok(v) => tree_view(&s, v, q),
+        Err(r) => r,
+    }
+}
+
+pub async fn shared_people(State(s): State<AppState>, headers: HeaderMap, Path(owner): Path<String>) -> Response {
+    match visit_user(&s, &headers, &owner) {
+        Ok(v) => people_view(&s, v),
+        Err(r) => r,
+    }
+}
+
+pub async fn shared_person(State(s): State<AppState>, headers: HeaderMap, Path((owner, id)): Path<(String, String)>) -> Response {
+    match visit_user(&s, &headers, &owner) {
+        Ok(v) => person_view(&s, v, &id),
+        Err(r) => r,
+    }
+}
+
+pub async fn shared_face(State(s): State<AppState>, headers: HeaderMap, Path((owner, id)): Path<(String, String)>) -> Response {
+    match visit_user(&s, &headers, &owner) {
+        Ok(v) => face_view(&s, v, &id).await,
+        Err(r) => r,
+    }
+}
+
+pub async fn link_tree(State(s): State<AppState>, Path(token): Path<String>, Query(q): Query<TreeQuery>) -> Response {
+    match visit_link(&s, &token) {
+        Ok(v) => tree_view(&s, v, q),
+        Err(r) => r,
+    }
+}
+
+pub async fn link_people(State(s): State<AppState>, Path(token): Path<String>) -> Response {
+    match visit_link(&s, &token) {
+        Ok(v) => people_view(&s, v),
+        Err(r) => r,
+    }
+}
+
+pub async fn link_person(State(s): State<AppState>, Path((token, id)): Path<(String, String)>) -> Response {
+    match visit_link(&s, &token) {
+        Ok(v) => person_view(&s, v, &id),
+        Err(r) => r,
+    }
+}
+
+pub async fn link_face(State(s): State<AppState>, Path((token, id)): Path<(String, String)>) -> Response {
+    match visit_link(&s, &token) {
+        Ok(v) => face_view(&s, v, &id).await,
+        Err(r) => r,
+    }
+}
+
+/// Buttons to someone's shared tree and people, for the Shared page and a private link's page.
+fn share_buttons(base: &str, a: groups::Access) -> String {
+    let mut out = String::new();
+    if a.tree {
+        out.push_str(&format!(r#"<a class="btn small" href="{}/tree">Family tree</a> "#, esc(base)));
+    }
+    out.push_str(&format!(
+        r#"<a class="btn small outline" href="{}/people">{}</a>"#,
+        esc(base),
+        if a.details { "People and contact details" } else { "People" }
+    ));
+    out
+}
+
+#[derive(Deserialize)]
+pub struct SharesForm {
+    #[serde(default)]
+    pub tree: Option<String>,
+    #[serde(default)]
+    pub details: Option<String>,
+}
+
+/// `POST /groups/<group>/shares`: what the group sees besides the stories ticked for it.
+pub async fn set_shares(State(s): State<AppState>, headers: HeaderMap, Path(g): Path<String>, Form(f): Form<SharesForm>) -> Response {
+    let a = match signed_in(&s, &headers) {
+        Ok(a) => a,
+        Err(r) => return r,
+    };
+    match groups::set_shares(&s.people, &a.immich_user_id, &g, f.tree.is_some(), f.details.is_some()) {
+        Ok(true) => Redirect::to(&format!("/groups#g-{g}")).into_response(),
+        Ok(false) => StatusCode::NOT_FOUND.into_response(),
+        Err(e) => failed("changing what a group sees", e),
+    }
 }

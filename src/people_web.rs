@@ -3,7 +3,7 @@
 
 use crate::{auth, db, immich, pages, people, tree, vcard, AppState};
 use axum::{
-    extract::{Multipart, Path, Query, State},
+    extract::{Multipart, Path, Query, RawQuery, State},
     http::{HeaderMap, StatusCode},
     response::{Html, IntoResponse, Redirect, Response},
     Form,
@@ -451,8 +451,10 @@ pub(crate) fn user_key(s: &AppState, a: &db::Account) -> Option<String> {
     }
 }
 
-/// Home: what Family Branch is, faces to review and birthdays coming up.
-pub async fn home(State(s): State<AppState>, headers: HeaderMap) -> Response {
+/// Home: the signed-in person's family tree, rooted at them (`?p=` selects
+/// someone, `?g=` sets the generations), then "Around you": their closest
+/// family, recent stories, faces to review and birthdays coming up.
+pub async fn home(State(s): State<AppState>, headers: HeaderMap, Query(q): Query<TreeQuery>) -> Response {
     let a = match signed_in(&s, &headers) {
         Ok(a) => a,
         Err(r) => return r,
@@ -466,12 +468,12 @@ pub async fn home(State(s): State<AppState>, headers: HeaderMap) -> Response {
         Ok(x) => x,
         Err(e) => {
             warn!("loading home for {owner} failed: {e}");
-            return (StatusCode::INTERNAL_SERVER_ERROR, "Couldn't load your people.").into_response();
+            return (StatusCode::INTERNAL_SERVER_ERROR, "Couldn't load your tree.").into_response();
         }
     };
     let Some(me) = list.iter().find(|p| p.id == me_id) else {
         warn!("home for {owner}: self {me_id} missing from the people list");
-        return (StatusCode::INTERNAL_SERVER_ERROR, "Couldn't load your people.").into_response();
+        return (StatusCode::INTERNAL_SERVER_ERROR, "Couldn't load your tree.").into_response();
     };
     let faces = match user_key(&s, &a) {
         Some(k) if !s.immich_url.is_empty() => immich::list_people(&s.http, &s.immich_url, &k).await.map_err(|e| {
@@ -491,7 +493,7 @@ pub async fn home(State(s): State<AppState>, headers: HeaderMap) -> Response {
     mine.reverse();
     mine.truncate(3);
     let (y, m, d) = tree::today();
-    let view = pages::HomeView {
+    let around = pages::HomeView {
         me,
         family: pages::immediate_family(&me_id, &list, &rels),
         recent: mine,
@@ -502,33 +504,23 @@ pub async fn home(State(s): State<AppState>, headers: HeaderMap) -> Response {
         faces_error,
         upcoming: pages::upcoming_birthdays(&list, (y, m, d), 60),
     };
-    Html(pages::home_page(&account_menu(&s, &a), &view)).into_response()
-}
 
-/// The signed-in user's family tree, rooted at them.
-pub async fn tree_page(State(s): State<AppState>, headers: HeaderMap, Query(q): Query<TreeQuery>) -> Response {
-    let a = match signed_in(&s, &headers) {
-        Ok(a) => a,
-        Err(r) => return r,
-    };
-    let loaded = people::ensure_self(&s.people, &a.immich_user_id, &a.name).and_then(|me| {
-        Ok((me, people::list_people(&s.people, &a.immich_user_id)?, people::relationships(&s.people, &a.immich_user_id)?))
-    });
-    let (me, list, rels) = match loaded {
-        Ok(x) => x,
-        Err(e) => {
-            warn!("loading tree for {} failed: {e}", a.immich_user_id);
-            return (StatusCode::INTERNAL_SERVER_ERROR, "Couldn't load your tree.").into_response();
-        }
-    };
     let ids: Vec<String> = list.iter().map(|p| p.id.clone()).collect();
-    let t = tree::build(&me, &ids, &rels);
+    let t = tree::build(&me_id, &ids, &rels);
     let by_id: HashMap<String, &people::PersonView> = list.iter().map(|p| (p.id.clone(), p)).collect();
     let gens = q.g.unwrap_or(3).clamp(2, 4);
     let layout = tree::layout(&t, &rels, &tree::pick_generations(&t, gens));
-    let selected = q.p.filter(|p| by_id.contains_key(p)).unwrap_or(me);
-    let view = pages::TreeView { tree: &t, layout: &layout, by_id: &by_id, rels: &rels, selected, gens };
+    let selected = q.p.filter(|p| by_id.contains_key(p)).unwrap_or_else(|| me_id.clone());
+    let view = pages::TreeView { tree: &t, layout: &layout, by_id: &by_id, rels: &rels, selected, gens, shared: None, home: Some(&around) };
     Html(pages::tree_page(&account_menu(&s, &a), &view)).into_response()
+}
+
+/// `/tree` was the tree's own page before Home became the tree: keep old links working.
+pub async fn tree_redirect(RawQuery(q): RawQuery) -> Response {
+    match q.filter(|q| !q.is_empty()) {
+        Some(q) => Redirect::to(&format!("/?{q}")).into_response(),
+        None => Redirect::to("/").into_response(),
+    }
 }
 
 async fn render_person(
@@ -878,9 +870,9 @@ pub async fn claim_me(State(s): State<AppState>, headers: HeaderMap, Path(id): P
         Ok(people::SelfChange::Unknown) => StatusCode::NOT_FOUND.into_response(),
         Ok(people::SelfChange::Claimed { removed_placeholder }) => {
             info!("{} claimed a new self (placeholder removed: {removed_placeholder})", a.immich_user_id);
-            Redirect::to("/tree").into_response()
+            Redirect::to("/").into_response()
         }
-        Ok(people::SelfChange::Already) => Redirect::to("/tree").into_response(),
+        Ok(people::SelfChange::Already) => Redirect::to("/").into_response(),
         Err(e) => {
             warn!("claiming self failed: {e}");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
@@ -1085,7 +1077,7 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
     #[tokio::test]
     async fn tree_shows_a_tree_rooted_at_me() {
         let env = setup("home");
-        let r = send(&env, page("/tree", Some(&env.tim))).await;
+        let r = send(&env, page("/", Some(&env.tim))).await;
         assert_eq!(r.status(), StatusCode::OK);
         let body = text(r).await;
         assert!(body.contains("Family tree") && body.contains("<b>Tim</b>") && body.contains("You"));
@@ -1099,12 +1091,12 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         let me = me_id(&env);
         let avery = person_id(&env, TIM, "Avery Example");
         // Before: not connected.
-        let body = text(send(&env, page("/tree", Some(&env.tim))).await).await;
+        let body = text(send(&env, page("/", Some(&env.tim))).await).await;
         assert!(body.contains("Not connected to you yet"));
         assert!(body.contains("You have 1 person but none are connected yet"));
         let r = send(&env, form(&format!("/people/{avery}/relationships"), &env.tim, &format!("relation=child&other={me}"))).await;
         assert_eq!(r.status(), StatusCode::SEE_OTHER);
-        let body = text(send(&env, page("/tree", Some(&env.tim))).await).await;
+        let body = text(send(&env, page("/", Some(&env.tim))).await).await;
         // Her card shows her birth year (her contact has a birthday).
         assert!(body.contains("<b>Avery Example</b><span>Born 2019</span>"));
         assert!(body.contains(r#"class="ln""#), "connecting lines are drawn");
@@ -1220,7 +1212,7 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         let p = people::get_person(&env.state.people, TIM, &avery).unwrap().unwrap();
         assert_eq!(p.immich_person_id.as_deref(), Some("aaaa-1111"));
         // Shown in the tree (unconnected section) with the face thumbnail.
-        let body = text(send(&env, page("/tree", Some(&env.tim))).await).await;
+        let body = text(send(&env, page("/", Some(&env.tim))).await).await;
         assert!(body.contains("/immich/people/aaaa-1111/thumbnail"));
         // The same face can't be linked to a second person.
         let me = me_id(&env);
@@ -1309,10 +1301,12 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         let r = send(&env, page("/", Some(&env.tim))).await;
         assert_eq!(r.status(), StatusCode::OK);
         let body = text(r).await;
-        // A brand-new tree is about you, with the intro and the three ways in.
-        assert!(body.contains("<h1>Tim</h1>") && body.contains("Open my profile") && body.contains("Three ways in"));
+        // Home is your tree, with "Around you" below it.
+        assert!(body.contains("Family tree") && body.contains("Your tree starts with you") && body.contains("Around you"));
+        assert!(!body.contains("Three ways in") && !body.contains("Open my profile"), "no big You card");
         assert!(body.contains("No relatives added yet") && body.contains("No stories about you yet"));
-        assert!(body.contains(r#"href="/tree""#) && body.contains("Coming up"));
+        assert!(body.contains("New story") && body.contains("Coming up"));
+        assert!(!body.contains(r#"href="/tree""#) && !body.contains(">Tree</a>"), "no separate Tree link");
         // Avery's name matches an unlinked Immich face; the unnamed one is counted, the hidden one isn't.
         assert!(body.contains("Faces to review") && body.contains("/immich/people/aaaa-1111/thumbnail"));
         assert!(body.contains(&format!(r#"href="/people/{avery}#immich""#)));
@@ -1335,7 +1329,7 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         send(&env, form("/journal", &env.tim, &format!("person={me}&date=2026-07-04&title=My+day"))).await;
         send(&env, form("/journal", &env.tim, &format!("person={avery}&date=2026-07-05&title=Her+day"))).await;
         let body = text(send(&env, page("/", Some(&env.tim))).await).await;
-        assert!(body.contains("<h1>Tim</h1>") && !body.contains("Three ways in"));
+        assert!(body.contains("<h2>Tim</h2>") && body.contains("Around you"));
         // Immediate family with how they relate to you; only your own stories.
         assert!(body.contains("Avery Example") && body.contains("Child · Born 2019"));
         assert!(body.contains("My day") && !body.contains("Her day"));
@@ -1344,7 +1338,7 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         let r = send(&env, form(&format!("/people/{avery}/me"), &env.tim, "")).await;
         assert_eq!(r.status(), StatusCode::SEE_OTHER);
         let body = text(send(&env, page("/", Some(&env.tim))).await).await;
-        assert!(body.contains("<h1>Avery Example</h1>"));
+        assert!(body.contains("<h2>Avery Example</h2>"), "the tree centres on her");
         assert!(body.contains("Parent") && body.contains("Her day") && !body.contains("My day"));
     }
 
@@ -1551,15 +1545,19 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         let avery = person_id(&env, TIM, "Avery Example");
         send(&env, form(&format!("/people/{avery}/relationships"), &env.tim, &format!("relation=child&other={me}"))).await;
         // Default: you are selected; the panel lists your child.
-        let body = text(send(&env, page("/tree", Some(&env.tim))).await).await;
+        let body = text(send(&env, page("/", Some(&env.tim))).await).await;
         assert!(body.contains(r#"aria-label="Selected person""#) && body.contains("<h2>Tim</h2>"));
-        assert!(body.contains("Children") && body.contains(&format!(r#"href="/tree?p={avery}&amp;g=3""#)));
+        assert!(body.contains("Children") && body.contains(&format!(r#"href="/?p={avery}&amp;g=3""#)));
         // Select Avery: shows her dates and her parent.
-        let body = text(send(&env, page(&format!("/tree?p={avery}&g=2"), Some(&env.tim))).await).await;
+        let body = text(send(&env, page(&format!("/?p={avery}&g=2"), Some(&env.tim))).await).await;
         assert!(body.contains("<h2>Avery Example</h2>") && body.contains("Born 2019") && body.contains("Parents"));
         assert!(body.contains(r#"class="on" aria-current="true">2 generations"#));
+        // Old /tree links land on Home, keeping the selection.
+        let r = send(&env, page(&format!("/tree?p={avery}&g=2"), Some(&env.tim))).await;
+        assert_eq!(location(&r), format!("/?p={avery}&g=2"));
+        assert_eq!(location(&send(&env, page("/tree", Some(&env.tim))).await), "/");
         // Someone else's id falls back to you.
-        let body = text(send(&env, page("/tree?p=999999&g=9", Some(&env.tim))).await).await;
+        let body = text(send(&env, page("/?p=999999&g=9", Some(&env.tim))).await).await;
         assert!(body.contains("<h2>Tim</h2>") && body.contains(r#"class="on" aria-current="true">4 generations"#));
     }
 
@@ -1699,8 +1697,8 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         assert!(body.contains(&format!(r#"action="/people/{avery}/me""#)));
         assert_eq!(send(&env, form(&format!("/people/{avery}/me"), &env.other, "")).await.status(), StatusCode::NOT_FOUND);
         let r = send(&env, form(&format!("/people/{avery}/me"), &env.tim, "")).await;
-        assert_eq!(location(&r), "/tree");
-        let body = text(send(&env, page("/tree", Some(&env.tim))).await).await;
+        assert_eq!(location(&r), "/");
+        let body = text(send(&env, page("/", Some(&env.tim))).await).await;
         assert!(body.contains("1 person in your tree"), "the empty placeholder is gone");
         assert!(people::get_person(&env.state.people, TIM, &placeholder).unwrap().is_none());
         let body = text(send(&env, page(&format!("/people/{avery}"), Some(&env.tim))).await).await;
@@ -1775,7 +1773,7 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         assert_eq!(r.status(), StatusCode::OK);
         assert_eq!(r.headers()[header::REFERRER_POLICY], "no-referrer");
         let body = text(r).await;
-        assert!(body.contains("Stories from Tim") && body.contains("For Grandma") && body.contains("Picnic") && !body.contains("Secret"));
+        assert!(body.contains("From Tim") && body.contains("For Grandma") && body.contains("Picnic") && !body.contains("Secret"));
         assert!(!body.contains("Sign out"), "no account menu");
         assert_eq!(text(send(&env, page(&format!("/s/{token}/photos/0705-bbbb?size=preview"), None)).await).await, "preview:0705-bbbb");
         assert_eq!(send(&env, page(&format!("/s/{token}/photos/0704-aaaa"), None)).await.status(), StatusCode::NOT_FOUND);
@@ -1788,5 +1786,67 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         let r = send(&env, form(&format!("/groups/{g}/delete"), &env.tim, "")).await;
         assert_eq!(location(&r), "/groups");
         assert!(!text(send(&env, page("/shared", Some(&env.other))).await).await.contains("Picnic"));
+    }
+
+    #[tokio::test]
+    async fn tree_and_details_are_shared_per_group() {
+        let env = setup_with_immich("share-tree").await;
+        let st = &env.state.people;
+        let me = me_id(&env);
+        let kid = people::add_person(st, TIM, "Kid Example").unwrap().unwrap();
+        people::add_relationship(st, TIM, &kid, people::Relation::ChildOf, &me).unwrap();
+        people::set_immich_person(st, TIM, &kid, Some("aaaa-1111")).unwrap();
+        people::add_field(st, TIM, &kid, "phone", "", "+1 555 010 0003").unwrap();
+        let secret = people::add_field(st, TIM, &kid, "email", "", "kid@example.com").unwrap().unwrap();
+        people::set_field_private(st, TIM, &kid, secret, true).unwrap();
+
+        send(&env, form("/groups", &env.tim, "name=Cousins")).await;
+        let g = crate::groups::list(st, TIM).unwrap()[0].id.clone();
+        send(&env, form(&format!("/groups/{g}/members"), &env.tim, &format!("user={OTHER}"))).await;
+        let body = text(send(&env, form(&format!("/groups/{g}/members"), &env.tim, "name=Grandma")).await).await;
+        let at = body.find("/s/").unwrap() + 3;
+        let token = body[at..at + 64].to_string();
+
+        // Nothing switched on yet: nothing to see.
+        let tree = format!("/shared/{TIM}/tree");
+        assert_eq!(send(&env, page(&tree, Some(&env.other))).await.status(), StatusCode::NOT_FOUND);
+        assert_eq!(send(&env, page(&format!("/s/{token}/tree"), None)).await.status(), StatusCode::NOT_FOUND);
+        assert!(!text(send(&env, page("/shared", Some(&env.other))).await).await.contains("Family trees"));
+
+        // The tree only: names, relationships and faces, but no contact details.
+        let r = send(&env, form(&format!("/groups/{g}/shares"), &env.tim, "tree=1")).await;
+        assert_eq!(location(&r), format!("/groups#g-{g}"));
+        assert_eq!(send(&env, form(&format!("/groups/{g}/shares"), &env.other, "tree=1&details=1")).await.status(), StatusCode::NOT_FOUND, "only the owner");
+        let body = text(send(&env, page("/shared", Some(&env.other))).await).await;
+        assert!(body.contains("Tim’s family") && body.contains(&format!(r#"href="{tree}""#)));
+        let body = text(send(&env, page(&tree, Some(&env.other))).await).await;
+        assert!(body.contains("Tim’s family tree") && body.contains("Kid Example") && body.contains(&format!("/shared/{TIM}/faces/{kid}")));
+        assert!(!body.contains("aaaa-1111"), "Immich ids stay hidden");
+        assert!(!body.contains("relatives/new"), "read-only");
+        let person = format!("/shared/{TIM}/people/{kid}");
+        let body = text(send(&env, page(&person, Some(&env.other))).await).await;
+        assert!(body.contains("Kid Example is the <strong>child</strong>") && !body.contains("555 010") && !body.contains("kid@example.com"));
+        assert_eq!(text(send(&env, page(&format!("/shared/{TIM}/faces/{kid}"), Some(&env.other))).await).await, "JPEG:aaaa-1111");
+        assert_eq!(send(&env, page(&format!("/shared/{TIM}/faces/{me}"), Some(&env.other))).await.status(), StatusCode::NOT_FOUND, "no face linked");
+        assert_eq!(send(&env, page(&format!("/shared/{OTHER}/tree"), Some(&env.tim))).await.status(), StatusCode::NOT_FOUND);
+        assert_eq!(send(&env, page(&tree, None)).await.status(), StatusCode::SEE_OTHER);
+
+        // Contact details too, but the private email never.
+        send(&env, form(&format!("/groups/{g}/shares"), &env.tim, "tree=1&details=1")).await;
+        let body = text(send(&env, page(&person, Some(&env.other))).await).await;
+        assert!(body.contains("+1 555 010 0003") && !body.contains("kid@example.com"));
+
+        // Grandma's link: details without the tree means no faces or relationships.
+        send(&env, form(&format!("/groups/{g}/shares"), &env.tim, "details=1")).await;
+        let body = text(send(&env, page(&format!("/s/{token}"), None)).await).await;
+        assert!(body.contains(&format!("/s/{token}/people")) && !body.contains(&format!("/s/{token}/tree")));
+        let r = send(&env, page(&format!("/s/{token}/tree"), None)).await;
+        assert_eq!(location(&r), format!("/s/{token}/people"));
+        let r = send(&env, page(&format!("/s/{token}/people/{kid}"), None)).await;
+        assert_eq!(r.headers()[header::CACHE_CONTROL], "no-store");
+        let body = text(r).await;
+        assert!(body.contains("+1 555 010 0003") && !body.contains("kid@example.com") && !body.contains("Relationships") && !body.contains("Sign out"));
+        assert_eq!(send(&env, page(&format!("/s/{token}/faces/{kid}"), None)).await.status(), StatusCode::NOT_FOUND);
+        assert_eq!(send(&env, page(&format!("/s/{}/people", "0".repeat(64)), None)).await.status(), StatusCode::NOT_FOUND);
     }
 }

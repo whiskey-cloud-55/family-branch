@@ -25,7 +25,6 @@ pub enum Category {
 pub struct Kind {
     pub id: &'static str,
     pub label: &'static str,
-    #[allow(dead_code)] // read by sharing (step 5) to apply a share's category switches
     pub category: Category,
 }
 
