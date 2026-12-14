@@ -4,3 +4,4 @@ data/
 dev/test-account.env
 dev/.check-tmp.*
 .DS_Store
+*.local.sh
