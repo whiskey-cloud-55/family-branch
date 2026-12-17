@@ -20,7 +20,11 @@ use axum::{
     Form,
 };
 use serde::Deserialize;
-use std::sync::MutexGuard;
+use std::{
+    collections::HashMap,
+    sync::{Mutex, MutexGuard, OnceLock},
+    time::{Duration, Instant},
+};
 use tracing::{info, warn};
 
 pub const COOKIE: &str = "fb_session";
@@ -36,6 +40,51 @@ pub struct Credentials {
 pub struct Password {
     pub password: String,
 }
+
+// ---- password attempts ----
+// Sign-in and disconnect pass the password to Immich, so without a limit this
+// page could be used to guess Immich passwords. Wrong passwords are counted per
+// email and across all emails; past the limit, Immich isn't asked at all.
+
+/// Wrong passwords allowed per email in `WINDOW`.
+const MAX_PER_EMAIL: u32 = 5;
+/// Wrong passwords allowed across all emails in `WINDOW` (slows guessing many accounts).
+const MAX_OVERALL: u32 = 50;
+const WINDOW: Duration = Duration::from_secs(15 * 60);
+
+fn attempts() -> &'static Mutex<HashMap<String, (u32, Instant)>> {
+    static A: OnceLock<Mutex<HashMap<String, (u32, Instant)>>> = OnceLock::new();
+    A.get_or_init(Default::default)
+}
+
+/// Counters belong to one server (one database), so test servers don't share them.
+fn attempt_keys(s: &AppState, email: &str) -> (String, String) {
+    let scope = format!("{:p}", std::sync::Arc::as_ptr(&s.db));
+    (format!("{scope}/{}", email.trim().to_lowercase()), format!("{scope}/*"))
+}
+
+/// Whether this email (or everyone) has had too many wrong passwords lately.
+fn too_many_attempts(s: &AppState, email: &str) -> bool {
+    let (one, all) = attempt_keys(s, email);
+    let mut a = attempts().lock().unwrap_or_else(|e| e.into_inner());
+    a.retain(|_, (_, since)| since.elapsed() < WINDOW);
+    a.get(&one).is_some_and(|(n, _)| *n >= MAX_PER_EMAIL) || a.get(&all).is_some_and(|(n, _)| *n >= MAX_OVERALL)
+}
+
+fn wrong_password(s: &AppState, email: &str) {
+    let (one, all) = attempt_keys(s, email);
+    let mut a = attempts().lock().unwrap_or_else(|e| e.into_inner());
+    for k in [one, all] {
+        a.entry(k).or_insert((0, Instant::now())).0 += 1;
+    }
+}
+
+fn right_password(s: &AppState, email: &str) {
+    let (one, _) = attempt_keys(s, email);
+    attempts().lock().unwrap_or_else(|e| e.into_inner()).remove(&one);
+}
+
+const TOO_MANY: &str = "Too many wrong passwords. Wait 15 minutes and try again.";
 
 pub fn conn(s: &AppState) -> MutexGuard<'_, rusqlite::Connection> {
     s.db.lock().unwrap_or_else(|p| p.into_inner())
@@ -95,9 +144,17 @@ pub async fn login_submit(State(s): State<AppState>, Form(c): Form<Credentials>)
             &email,
         );
     }
+    if too_many_attempts(&s, &email) {
+        warn!("sign-in refused: too many wrong passwords");
+        return login_page_with(StatusCode::TOO_MANY_REQUESTS, TOO_MANY, &email);
+    }
     let login = match immich::login(&s.http, &s.immich_url, &email, &c.password).await {
-        Ok(l) => l,
+        Ok(l) => {
+            right_password(&s, &email);
+            l
+        }
         Err(ImmichError::BadCredentials) => {
+            wrong_password(&s, &email);
             return login_page_with(
                 StatusCode::UNAUTHORIZED,
                 "Immich didn't accept that email and password.",
@@ -200,13 +257,20 @@ pub async fn disconnect(
         (status, Html(pages::disconnect(&menu, Some(msg)))).into_response()
     };
 
+    if too_many_attempts(&s, &account.email) {
+        return home_with(StatusCode::TOO_MANY_REQUESTS, TOO_MANY);
+    }
     let login = match immich::login(&s.http, &s.immich_url, &account.email, &p.password).await {
-        Ok(l) if l.user_id == account.immich_user_id => l,
+        Ok(l) if l.user_id == account.immich_user_id => {
+            right_password(&s, &account.email);
+            l
+        }
         Ok(l) => {
             immich::logout(&s.http, &s.immich_url, &l.access_token).await;
             return home_with(StatusCode::FORBIDDEN, "That signed in to a different Immich account. Nothing was changed.");
         }
         Err(ImmichError::BadCredentials) => {
+            wrong_password(&s, &account.email);
             return home_with(StatusCode::UNAUTHORIZED, "Immich didn't accept that password. Nothing was changed.")
         }
         Err(e) => {
@@ -460,6 +524,23 @@ mod tests {
         assert!(text(r).await.contains("didn&#39;t accept"));
         assert_eq!(env.fake.lock().unwrap().creates, 0);
         assert!(!key_file(&env).exists());
+    }
+
+    #[tokio::test]
+    async fn too_many_wrong_passwords_stop_asking_immich() {
+        let env = setup().await;
+        for _ in 0..MAX_PER_EMAIL {
+            let r = send(&env, post_form("/login", "email=tim%40example.com&password=wrong", None)).await;
+            assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+        }
+        // Even the right password is refused for a while, for that email (any case)...
+        let r = send(&env, post_form("/login", "email=TIM%40example.com&password=right", None)).await;
+        assert_eq!(r.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert!(r.headers().get(header::SET_COOKIE).is_none());
+        assert!(text(r).await.contains("Too many wrong passwords"));
+        // ...but not for anyone else.
+        let r = send(&env, post_form("/login", "email=other%40example.com&password=x", None)).await;
+        assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
     }
 
     #[tokio::test]

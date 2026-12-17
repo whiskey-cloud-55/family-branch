@@ -33,11 +33,13 @@ fn failed(what: &str, e: impl std::fmt::Display) -> Response {
 }
 
 /// A secret is on this page, or it was opened with one: keep it out of caches,
-/// referrers and search engines.
+/// other sites' referrers and search engines.
 fn secret_headers(mut r: Response) -> Response {
     let h = r.headers_mut();
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    h.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+    // Same-origin, not no-referrer: the link never leaves this site, and the page's
+    // own forms still send their Origin (no-referrer makes it "null", which `guard` refuses).
+    h.insert(header::REFERRER_POLICY, HeaderValue::from_static("same-origin"));
     h.insert("x-robots-tag", HeaderValue::from_static("noindex, nofollow"));
     r
 }
@@ -142,7 +144,8 @@ fn group_box(g: &GroupDoc, accounts: &[db::Account], owner: &str, links: &HashMa
     let options: String = accounts
         .iter()
         .filter(|a| a.immich_user_id != owner && !g.members.iter().any(|m| m.user.as_deref() == Some(a.immich_user_id.as_str())))
-        .map(|a| format!(r#"<option value="{id}">{n} ({e})</option>"#, id = esc(&a.immich_user_id), n = esc(&a.name), e = esc(&a.email)))
+        // Names only: every signed-in user can open this page, so it mustn't list everyone's email.
+        .map(|a| format!(r#"<option value="{id}">{n}</option>"#, id = esc(&a.immich_user_id), n = esc(&a.name)))
         .collect();
     let add_user = if options.is_empty() {
         r#"<p class="muted">Family with their own Immich account on this server show up here once they've signed in to Family Branch.</p>"#.to_string()

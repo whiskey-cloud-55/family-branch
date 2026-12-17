@@ -1740,7 +1740,7 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         assert_eq!(location(&r), format!("/groups#g-{g}"));
         assert_eq!(send(&env, form("/groups", &env.tim, "name=+")).await.status(), StatusCode::BAD_REQUEST);
         let body = text(send(&env, page("/groups", Some(&env.tim))).await).await;
-        assert!(body.contains("Close family") && body.contains(&format!(r#"<option value="{OTHER}">Other (other@example.com)</option>"#)));
+        assert!(body.contains("Close family") && body.contains(&format!(r#"<option value="{OTHER}">Other</option>"#)) && !body.contains("other@example.com"));
         assert!(!body.contains(&format!(r#"<option value="{TIM}">"#)), "you can't add yourself");
         send(&env, form(&format!("/groups/{g}/members"), &env.tim, &format!("user={OTHER}"))).await;
         let r = send(&env, form(&format!("/groups/{g}/members"), &env.tim, "name=Grandma")).await;
@@ -1778,7 +1778,7 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         // Grandma's link works without signing in, for the same story only.
         let r = send(&env, page(&format!("/s/{token}"), None)).await;
         assert_eq!(r.status(), StatusCode::OK);
-        assert_eq!(r.headers()[header::REFERRER_POLICY], "no-referrer");
+        assert_eq!(r.headers()[header::REFERRER_POLICY], "same-origin");
         let body = text(r).await;
         assert!(body.contains("From Tim") && body.contains("For Grandma") && body.contains("Picnic") && !body.contains("Secret"));
         assert!(!body.contains("Sign out"), "no account menu");
