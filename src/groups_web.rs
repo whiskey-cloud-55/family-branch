@@ -333,23 +333,28 @@ pub async fn shared(State(s): State<AppState>, headers: HeaderMap) -> Response {
         Ok(x) => x,
         Err(e) => return failed("loading what's shared", e),
     };
+    // Only sharers still connected: disconnecting deletes the account row.
     let mut names: HashMap<String, String> = HashMap::new();
+    {
+        let c = auth::conn(&s);
+        for owner in trees.iter().map(|(o, _)| o).chain(items.iter().map(|(o, _)| o)) {
+            if !names.contains_key(owner) {
+                if let Ok(Some(sharer)) = db::account(&c, owner) {
+                    names.insert(owner.clone(), sharer.name);
+                }
+            }
+        }
+    }
     let mut families = String::new();
-    for (owner, access) in &trees {
-        let n = db::account(&auth::conn(&s), owner).ok().flatten().map(|x| x.name).unwrap_or_else(|| "someone".into());
+    for (owner, access) in trees.iter().filter(|(o, _)| names.contains_key(o)) {
         families.push_str(&format!(
             r#"<div class="hrow"><div class="grow"><b>{who}’s family</b></div>{btns}</div>"#,
-            who = esc(&n),
+            who = esc(&names[owner]),
             btns = share_buttons(&format!("/shared/{owner}"), *access),
         ));
-        names.insert(owner.clone(), n);
     }
     let mut list = String::new();
-    for (owner, e) in &items {
-        if !names.contains_key(owner) {
-            let n = db::account(&auth::conn(&s), owner).ok().flatten().map(|x| x.name).unwrap_or_else(|| "someone".into());
-            names.insert(owner.clone(), n);
-        }
+    for (owner, e) in items.iter().filter(|(o, _)| names.contains_key(o)) {
         list.push_str(&pages::shared_entry(e, &names[owner], &format!("/shared/{owner}/photos")));
     }
     if list.is_empty() && families.is_empty() {
@@ -406,6 +411,10 @@ pub async fn shared_photo(
         Ok(a) => a,
         Err(r) => return r,
     };
+    // A sharer who disconnected has no account row: nothing of theirs is shown.
+    if !matches!(db::account(&auth::conn(&s), &owner), Ok(Some(_))) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
     owner_photo(&s, &owner, Viewer::User(&a.immich_user_id), &asset, q.size.as_deref() == Some("preview")).await
 }
 

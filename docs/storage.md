@@ -32,7 +32,7 @@ Front matter: `date` (`YYYY-MM-DD`), `title`, `photos` (Immich asset ids, in ord
 
 ## Reads and writes
 
-- **Reads** look at the files fresh on every request, so edits made elsewhere show up at once. Trees of hundreds of people take milliseconds.
+- **Reads** look at the files fresh on every request, so edits made elsewhere show up at once. There is no cache yet.
 - **Writes** go through one lock (read, change, write) and are atomic (temp file then rename). Files are 0600, folders 0700.
 - **Hand edits:** a `person.md` that doesn't parse is skipped (and logged) instead of breaking the tree. Values are read as text whatever YAML type they look like, and links to people who don't exist are ignored.
 

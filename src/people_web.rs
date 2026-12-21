@@ -1856,6 +1856,21 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         assert!(body.contains("+1 555 010 0003") && !body.contains("kid@example.com") && !body.contains("Relationships") && !body.contains("Sign out"));
         assert_eq!(send(&env, page(&format!("/s/{token}/faces/{kid}"), None)).await.status(), StatusCode::NOT_FOUND);
         assert_eq!(send(&env, page(&format!("/s/{}/people", "0".repeat(64)), None)).await.status(), StatusCode::NOT_FOUND);
+
+        // Tim disconnects (`auth::disconnect` deletes the account row): nothing stays shared.
+        send(&env, form(&format!("/groups/{g}/shares"), &env.tim, "tree=1&details=1")).await;
+        send(&env, form("/journal", &env.tim, &format!("person={me}&date=2026-07-05&title=Picnic&photo=0705-bbbb&group={g}"))).await;
+        let photo = format!("/shared/{TIM}/photos/0705-bbbb");
+        let body = text(send(&env, page("/shared", Some(&env.other))).await).await;
+        assert!(body.contains("Picnic") && body.contains("Tim’s family"));
+        assert_eq!(send(&env, page(&photo, Some(&env.other))).await.status(), StatusCode::OK);
+        db::delete_account(&auth::conn(&env.state), TIM).unwrap();
+        let body = text(send(&env, page("/shared", Some(&env.other))).await).await;
+        assert!(!body.contains("Picnic") && !body.contains("Tim’s family"));
+        for gone in [tree.clone(), person.clone(), photo, format!("/shared/{TIM}/faces/{kid}"), format!("/shared/{TIM}/calendar"), format!("/s/{token}"), format!("/s/{token}/people")] {
+            assert_eq!(send(&env, page(&gone, Some(&env.other))).await.status(), StatusCode::NOT_FOUND, "{gone}");
+        }
+        assert!(st.load_groups(TIM).unwrap().groups.len() == 1, "groups and tree files stay for reconnecting");
     }
 
     #[tokio::test]

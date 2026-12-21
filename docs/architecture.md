@@ -9,14 +9,14 @@ Family Branch is a companion service for [Immich](https://immich.app). Immich st
 - **SQLite.** Accounts, sign-in sessions, private links and calendar feeds only. No family data.
 - **Immich.** Read through the signed-in user's own scoped API key. See [immich-api.md](immich-api.md).
 
-Immich has a workflow plugin system, but plugins can't add pages or menus, so Family Branch's web UI is a separate site linked from Immich.
+Immich has a workflow plugin system, but plugins can't add pages or menus, so Family Branch's web UI is a separate site next to Immich.
 
 ## Accounts
 
 - Each user signs in with their Immich account. Family Branch has no passwords of its own.
-- On first sign-in it uses that login once to create its own read-only Immich API key, then discards the password. Every request is tied to an Immich user and only ever acts with that user's key.
+- Each sign-in checks the email and password with Immich, then logs that Immich session out and discards the password. The first time (or if the stored key stops working) it uses that login to create its own read-only Immich API key. Every request is tied to an Immich user and only ever acts with that user's key.
 - Keys are stored in the data folder, separate from the database (so a database export never contains keys), readable only by the service user.
-- Each account has its own tree. "Disconnect from Immich" revokes the key and turns off everything shared from the account.
+- Each account has its own tree. "Disconnect from Immich" revokes the key, signs out every device, deletes the account's private links and calendar links, and removes the account row, so nothing it shared shows up for anyone. The tree, journal and groups files stay; signing in again reconnects and turns group sharing back on (private links and calendar links have to be made again).
 
 ## Pages
 
@@ -29,7 +29,7 @@ Immich has a workflow plugin system, but plugins can't add pages or menus, so Fa
 
 ## Tree layout
 
-`src/tree.rs` works from the signed-in person outwards, so each person gets their closest connection. Generations come from relationships (parents above, children below). Relationship words are gender-free: Parent, Child, Partner, Sibling, Grandparent, Aunt or uncle, Niece or nephew, Cousin, Parent-in-law, Child-in-law, Sibling-in-law, Step-parent, Stepchild, else Relative. People with no path to you are listed separately. The layout is computed on the server: 168x68 cards, partners side by side joined by a line, children centred under their parents on a bar. A tree shows 2, 3 or 4 generations. An orange badge marks a living person's birthday within 60 days.
+`src/tree.rs` works from the signed-in person outwards, so each person gets their closest connection. Generations come from relationships (parents above, children below). Relationship words are gender-free: Parent, Child, Partner, Sibling, Grandparent, Great-grandparent, Grandchild, Great-grandchild, Aunt or uncle, Niece or nephew, Cousin, Parent-in-law, Child-in-law, Sibling-in-law, Step-parent, Stepchild, else Relative. People with no path to you are listed separately. The layout is computed on the server: 168x68 cards, partners side by side joined by a line, children centred under their parents on a bar. A tree shows 2, 3 or 4 generations. An orange badge marks a living person's birthday within 60 days.
 
 ## Sharing
 

@@ -1,6 +1,6 @@
 //! Plain-file storage for each account's family tree: markdown files with YAML
 //! front matter, so the tree can be read and edited in any editor (e.g. Obsidian),
-//! versioned with git and synced like any other folder. Layout (README "Storage"):
+//! versioned with git and synced like any other folder. Layout (docs/storage.md):
 //!
 //! ```text
 //! <TREES_DIR>/<immich user id>/

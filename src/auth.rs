@@ -1,6 +1,6 @@
 //! "Connect to Immich": sign in with an Immich account, get a scoped key, keep a session.
 //!
-//! Sign-in flow (README, "Accounts, keys and sharing"):
+//! Sign-in flow (docs/architecture.md, "Accounts"):
 //! 1. POST /login with the user's Immich email + password.
 //! 2. Log in to Immich once, getting a short-lived session token and the user's id.
 //! 3. If we hold a working key for that user, keep it; otherwise create a new scoped key.
@@ -243,7 +243,8 @@ pub async fn disconnect_page(State(s): State<AppState>, headers: HeaderMap) -> R
 }
 
 /// Revoke the key in Immich (needs the password: the scoped key can't delete keys),
-/// delete it here, and end all of the user's sessions.
+/// delete it here, end all of the user's sessions, and forget the account, which
+/// turns off everything shared from it (`db::delete_account`). The tree files stay.
 pub async fn disconnect(
     State(s): State<AppState>,
     headers: HeaderMap,
@@ -302,6 +303,9 @@ pub async fn disconnect(
     let _ = db::delete_sessions_for(&conn(&s), &account.immich_user_id);
     let _ = db::delete_feeds_for(&conn(&s), &account.immich_user_id);
     let _ = db::delete_share_links_for(&conn(&s), &account.immich_user_id);
+    if let Err(e) = db::delete_account(&conn(&s), &account.immich_user_id) {
+        warn!("forgetting account {} failed: {e}", account.immich_user_id);
+    }
     info!("user {} disconnected", account.immich_user_id);
     redirect_with_cookie("/login", cookie("", 0, s.cookie_secure))
 }
@@ -400,6 +404,7 @@ mod tests {
 
     struct Env {
         app: Router,
+        db: Arc<Mutex<rusqlite::Connection>>,
         fake: F,
         keys_dir: std::path::PathBuf,
     }
@@ -438,7 +443,7 @@ mod tests {
             people: Arc::new(crate::store::Store::new(keys_dir.join("trees")).unwrap()),
             cookie_secure: false,
         };
-        Env { app: router(state), fake, keys_dir }
+        Env { db: state.db.clone(), app: router(state), fake, keys_dir }
     }
 
     async fn send(env: &Env, req: Request<Body>) -> Response {
@@ -598,6 +603,7 @@ mod tests {
             assert_eq!(f.logouts, 2);
         }
         assert!(!key_file(&env).exists());
+        assert_eq!(db::account(&env.db.lock().unwrap(), USER).unwrap(), None, "account forgotten, so nothing stays shared");
         let r = send(&env, get_page("/", Some(&cookie))).await;
         assert_eq!(location(&r), "/login");
     }

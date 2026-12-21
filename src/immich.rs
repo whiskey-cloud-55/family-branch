@@ -1,5 +1,5 @@
 //! The few Immich API calls the "Connect to Immich" flow needs.
-//! Verified against Immich v3.4.2 with dev/check-immich-auth.sh (see README).
+//! Verified against Immich v3.4.2 with dev/check-immich-auth.sh (see docs/immich-api.md).
 
 use reqwest::{Client, StatusCode};
 use serde::Deserialize;

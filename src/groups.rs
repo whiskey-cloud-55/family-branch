@@ -1,5 +1,5 @@
-//! Sharing groups, like Google+ circles (README "Accounts, keys and sharing" →
-//! Groups). Each account keeps its groups in `groups.md` (see `store`). A member is
+//! Sharing groups, like Google+ circles (docs/architecture.md, "Sharing";
+//! storage in docs/storage.md). Each account keeps its groups in `groups.md` (see `store`). A member is
 //! either an Immich account on this server, who signs in to see what's shared, or
 //! a relative without one, who gets a private link (`db::create_share_link`).
 //! Journal entries list the groups that can read them; none means only the owner.

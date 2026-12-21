@@ -429,6 +429,15 @@ pub fn delete_group_feed(c: &Connection, owner: &str, viewer: &str) -> rusqlite:
     Ok(c.execute("DELETE FROM group_feed WHERE immich_user_id = ?1 AND viewer = ?2", params![owner, viewer])? > 0)
 }
 
+/// Forget a disconnected account. Its sessions and links go with it (ON DELETE
+/// CASCADE), and everything that looks up a sharer by account (`/shared`, shared
+/// trees, calendars) stops finding it. Its tree files stay; signing in again
+/// re-creates the row.
+pub fn delete_account(c: &Connection, user_id: &str) -> rusqlite::Result<()> {
+    c.execute("DELETE FROM account WHERE immich_user_id = ?1", params![user_id])?;
+    Ok(())
+}
+
 pub fn delete_sessions_for(c: &Connection, user_id: &str) -> rusqlite::Result<()> {
     c.execute("DELETE FROM session WHERE immich_user_id = ?1", params![user_id])?;
     Ok(())

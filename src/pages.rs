@@ -275,7 +275,7 @@ pub fn disconnect(menu: &AccountMenu, error: Option<&str>) -> String {
     format!(
         r#"{head}{top}<main class="narrow"><div class="box" style="max-width:560px">
 <h1>Disconnect from Immich</h1>{err}
-<p>This revokes Family Branch's read-only key in Immich, deletes it here, signs you out on every device, and turns off your birthday calendar links and the private links you gave relatives. Your people and tree stay; sign in again to reconnect.</p>
+<p>This revokes Family Branch's read-only key in Immich, deletes it here, signs you out on every device, and stops sharing with your groups: members no longer see your stories, tree or details, and your birthday calendar links and the private links you gave relatives stop working. Your people, tree, journal and groups stay; sign in again to reconnect and share with your groups again (calendar and private links have to be made again).</p>
 <form method="post" action="/disconnect">
 <label>Immich password<input name="password" type="password" autocomplete="current-password" required autofocus></label>
 <button type="submit">Disconnect</button> <a class="btn outline" href="/">Cancel</a>

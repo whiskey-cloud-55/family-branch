@@ -1,5 +1,5 @@
 //! The people store: each Immich account's own people and their fields, with
-//! privacy at two levels (README, "Private fields"):
+//! privacy at two levels (docs/storage.md, "person.md"):
 //! - a kind can be private for everyone in the owner's tree (e.g. every Birthday);
 //! - a single field can be private for one person (e.g. only Grandma's address).
 //! A field is private if either applies. Private fields are never shared.
@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 pub type Result<T> = store::Result<T>;
 
-/// What a share can switch on or off as a group (README, "What a share includes").
+/// What a share can switch on or off as a group (docs/architecture.md, "Sharing").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Category {
     Names,

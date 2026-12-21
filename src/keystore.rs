@@ -1,7 +1,7 @@
 //! Per-user Immich keys, one file each, kept outside the main database so a
 //! database export or backup never contains them. Files are 0600 in a 0700
 //! directory. No encryption at rest: the decryption key would have to sit on
-//! the same disk, so it would only look secure (see README).
+//! the same disk, so it would only look secure (GitHub issue #1).
 
 use serde::{Deserialize, Serialize};
 use std::{
