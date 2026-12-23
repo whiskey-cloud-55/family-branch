@@ -396,12 +396,14 @@ pub async fn add_field(
         Ok(a) => a,
         Err(r) => return r,
     };
-    let result = people::add_field(&s.people, &a.immich_user_id, &id, &f.kind, &f.label, &f.value);
+    // The form only shows the label for Other; drop one typed before switching to another kind.
+    let label = if f.kind == "custom" { f.label.as_str() } else { "" };
+    let result = people::add_field(&s.people, &a.immich_user_id, &id, &f.kind, label, &f.value);
     match result {
         Ok(Some(fid)) if f.from == "person" => Redirect::to(&format!("/people/{id}#f-{id}-{fid}")).into_response(),
         Ok(Some(fid)) => Redirect::to(&format!("/people#f-{id}-{fid}")).into_response(),
         Ok(None) => {
-            let msg = "Pick a kind of detail and enter a value.";
+            let msg = "Pick a kind of detail and enter a value. Other needs a label too.";
             if f.from == "person" {
                 render_person(&s, &a, &id, Some(msg), StatusCode::BAD_REQUEST).await
             } else {
@@ -1274,6 +1276,14 @@ Content-Type: text/vcard\r\n\r\n{vcf}\r\n--XyZ--\r\n"
         assert_eq!(r.status(), StatusCode::BAD_REQUEST);
         let body = text(send(&env, page(&format!("/people/{id}"), Some(&env.tim))).await).await;
         assert!(body.contains("1990-02-03") && body.contains("555-0100") && body.contains("Add detail"));
+        // Only Other has a label, and it needs one.
+        let r = send(&env, form(&format!("/people/{id}/fields"), &env.tim, "kind=custom&label=&value=9&from=person")).await;
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+        let r = send(&env, form(&format!("/people/{id}/fields"), &env.tim, "kind=custom&label=Shoe+size&value=9&from=person")).await;
+        assert_eq!(r.status(), StatusCode::SEE_OTHER);
+        let p = people::get_person(&env.state.people, TIM, &id).unwrap().unwrap();
+        let label = |kind: &str| p.fields.iter().find(|f| f.kind == kind).unwrap().label.clone();
+        assert_eq!((label("phone").as_str(), label("custom").as_str()), ("", "Shoe size"));
 
         // Another account can't add to or remove from Tim's people.
         let r = send(&env, form(&format!("/people/{id}/fields"), &env.other, "kind=note&value=x")).await;

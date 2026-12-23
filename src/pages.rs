@@ -98,6 +98,8 @@ details.account summary:focus-visible{outline:2px solid #2F6FB0;outline-offset:2
 .kinds{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.kind{display:flex;flex-direction:column;gap:2px;padding:14px 16px;border:1.5px solid #DDE4DD;border-radius:14px;background:#fff;color:#1F2A24;text-decoration:none}.kind b{font-size:16px;font-weight:600}.kind span{font-size:13px;color:#4A5750}.kind:hover{color:#1F2A24;border-color:#2F6FB0}.kind.on{border-color:#2F6FB0;background:#DCE9F7}.kind.on b{color:#1F4F85}
 .step-n{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;margin-right:10px;border-radius:14px;background:#1F5C42;color:#fff;font-size:14px;font-weight:600;vertical-align:2px}
 form.search-in input{margin:0 0 8px;border-radius:20px}form.hrow{margin:0}form.hrow b{font-weight:600}
+/* The label only applies to Other. Browsers without :has() always show it. */
+.add-field:not(:has(option[value="custom"]:checked)) .for-other{display:none}
 .rrow{display:flex;align-items:center;gap:14px;margin:0;padding:12px 4px;border-top:1px solid #EDF1ED;font-size:inherit;font-weight:inherit;color:inherit;cursor:pointer}.rrow:first-child{border-top:0}.rrow[hidden]{display:none}.rrow:hover{background:#F3F7F4}
 .rrow input{width:22px;height:22px;margin:0;padding:0;flex:none}.rrow .small-face{margin:0}.rrow .grow{flex:1 1 0;min-width:0}.rrow b{font-weight:600}
 .review-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}.review-tools[hidden]{display:none}.review-tools input{flex:1 1 200px;width:auto;margin:0;border-radius:20px}
@@ -1490,7 +1492,7 @@ fn add_field_form(person_id: &str, from: &str) -> String {
     format!(
         r#"<form class="add-field" method="post" action="/people/{person_id}/fields"><input type="hidden" name="from" value="{from}">
 <label>Kind<select name="kind">{options}</select></label>
-<label>Label <span class="muted">(optional, e.g. “Work”; for Other, the field's name, e.g. “Shoe size”)</span><input name="label" maxlength="100" autocomplete="off"></label>
+<label class="for-other">Label <span class="muted">(what to call it, e.g. “Shoe size”)</span><input name="label" maxlength="100" autocomplete="off"></label>
 <label>Value<textarea name="value" rows="2" maxlength="4000" required></textarea></label>
 <button type="submit">Add detail</button></form>"#,
         from = esc(from),

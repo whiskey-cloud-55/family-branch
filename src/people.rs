@@ -406,7 +406,23 @@ pub fn set_self(st: &Store, owner: &str, person: &str) -> Result<SelfChange> {
     Ok(SelfChange::Claimed { removed_placeholder })
 }
 
-/// Add a person by hand (no contact card). Returns None for an empty or overlong name.
+/// A typed name as details: "Robin" is a first name; the last of several words is the last name
+/// and any in between are middle names. Only a starting point: each can be removed.
+fn name_details(name: &str) -> Vec<Detail> {
+    let words: Vec<&str> = name.split_whitespace().collect();
+    let (given, middle, family) = match words[..] {
+        [] => return Vec::new(),
+        [only] => (only, String::new(), ""),
+        [first, ref middle @ .., last] => (first, middle.join(" "), last),
+    };
+    [("name.given", given), ("name.middle", middle.as_str()), ("name.family", family)]
+        .into_iter()
+        .filter(|(_, value)| !value.is_empty())
+        .map(|(kind, value)| Detail { kind: kind.to_string(), value: value.to_string(), typed: true, ..Default::default() })
+        .collect()
+}
+
+/// Add a person by hand (no contact card), with their name filled in as details. Returns None for an empty or overlong name.
 pub fn add_person(st: &Store, owner: &str, name: &str) -> Result<Option<String>> {
     let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
     if name.is_empty() || name.len() > 200 {
@@ -415,7 +431,7 @@ pub fn add_person(st: &Store, owner: &str, name: &str) -> Result<Option<String>>
     let _w = st.lock();
     let fam = st.load(owner)?;
     let id = store::new_person_id(|c| fam.people.contains_key(c));
-    st.save_person(owner, &id, &PersonDoc { name, ..Default::default() })?;
+    st.save_person(owner, &id, &PersonDoc { details: name_details(&name), name, ..Default::default() })?;
     Ok(Some(id))
 }
 
@@ -962,6 +978,17 @@ BDAY:2019-04-01\r\nTEL;type=CELL:+1 555 010 0001\r\nEMAIL;type=HOME:avery@exampl
         let st = setup("byhand");
         let id = add_person(&st, TIM, "  Robin   Example ").unwrap().unwrap();
         assert_eq!(get_person(&st, TIM, &id).unwrap().unwrap().display_name, "Robin Example");
+        // Their name is filled in as details they can change.
+        let names = |typed: &str| {
+            let id = add_person(&st, TIM, typed).unwrap().unwrap();
+            let p = get_person(&st, TIM, &id).unwrap().unwrap();
+            assert!(p.fields.iter().all(|f| f.manual));
+            p.fields.into_iter().map(|f| (f.kind, f.value)).collect::<Vec<_>>()
+        };
+        let pair = |kind: &str, value: &str| (kind.to_string(), value.to_string());
+        assert_eq!(names("Genevieve"), [pair("name.given", "Genevieve")]);
+        assert_eq!(names("Robin Sample"), [pair("name.given", "Robin"), pair("name.family", "Sample")]);
+        assert_eq!(names("Avery Lee Ann Sample"), [pair("name.given", "Avery"), pair("name.middle", "Lee Ann"), pair("name.family", "Sample")]);
         // Two hand-added people may share a name (no contact card to match on).
         let id2 = add_person(&st, TIM, "Robin Example").unwrap().unwrap();
         assert_ne!(id, id2);
